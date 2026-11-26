@@ -70,6 +70,7 @@ class ReflectionStubClient(JSONLLMClient):
 
 
 @pytest.mark.asyncio()
+@pytest.mark.usefixtures("openai_test_key")
 async def test_reflection_improves_incomplete_answer() -> None:
     """Reflection should detect incomplete answers and request a revision."""
     main_client = ReflectionStubClient(
@@ -159,6 +160,7 @@ async def test_reflection_improves_incomplete_answer() -> None:
 
 
 @pytest.mark.asyncio()
+@pytest.mark.usefixtures("openai_test_key")
 async def test_reflection_stops_after_max_revisions() -> None:
     """Reflection should stop after the configured number of revisions."""
     main_client = ReflectionStubClient(
@@ -280,6 +282,7 @@ async def test_reflection_disabled_by_default() -> None:
 
 
 @pytest.mark.asyncio()
+@pytest.mark.usefixtures("openai_test_key")
 async def test_reflection_respects_hop_budget() -> None:
     """Reflection loop should not exceed hop budgets."""
     client = ReflectionStubClient(
@@ -339,6 +342,7 @@ async def test_reflection_respects_hop_budget() -> None:
 
 
 @pytest.mark.asyncio()
+@pytest.mark.usefixtures("openai_test_key")
 async def test_reflection_event_emission() -> None:
     """Reflection should emit structured planner events."""
     events: list[Any] = []

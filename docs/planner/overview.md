@@ -16,7 +16,7 @@ Use it when you want an LLM-driven workflow that is:
 - **composable** (tools come from the same Node + catalog system).
 
 > [!TIP]
-> Planner features require installing `penguiflow-lite[planner]`.
+> Planner features require installing `penguiflow-lite[planner,llm]`.
 
 ## Non-goals / boundaries
 
@@ -35,7 +35,7 @@ Use it when you want an LLM-driven workflow that is:
 
 At construction time you provide:
 
-- an LLM: `llm="..."` (LiteLLM) **or** `llm_client=JSONLLMClient`
+- an LLM: `llm="..."` (native LLM layer) **or** `llm_client=JSONLLMClient`
 - a tool catalog: `catalog=[NodeSpec, ...]` **or** `nodes=[Node, ...]` + `registry=ModelRegistry`
 
 Per call you commonly provide:

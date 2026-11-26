@@ -4,7 +4,7 @@
 
 PenguiFlow includes a native LLM implementation (`penguiflow.llm`) and a compatibility adapter (`NativeLLMAdapter`) that implements the planner’s `JSONLLMClient` protocol.
 
-Use the native LLM layer when you want:
+`ReactPlanner` uses the native LLM layer by default. It gives you:
 
 - provider-specific correctness fixes (message normalization, schema normalization),
 - structured output fallback behavior (e.g. schema mode downgrade when a provider rejects a schema),
@@ -17,24 +17,35 @@ the shared rate-limit fallback path, including native tool-calling mode.
 ## Non-goals / boundaries
 
 - This page does not document every provider’s environment variables or auth story.
-- The native layer is not required; `ReactPlanner(llm="...")` (LiteLLM-backed) remains supported.
+- The deprecated LiteLLM path is still available with `ReactPlanner(llm="...", use_native_llm=False)`, and will be removed in a future release.
 - The planner still consumes a `JSONLLMClient` protocol; native integration is an implementation detail behind that protocol.
 
 ## Contract surface
 
-### Enabling native LLM on ReactPlanner
+### Native LLM on ReactPlanner (the default)
 
-Set:
-
-- `ReactPlanner(..., use_native_llm=True)`
-
-Then pass:
+Pass:
 
 - `llm="provider/model"` or `llm={"model": "...", ...}`
 
-When enabled, the planner internally builds a native adapter via:
+The planner builds a native adapter for the main client and for every
+auxiliary client (summarizer, reflection, memory summarizer) via:
 
 - `penguiflow.llm.create_native_adapter(...)`
+
+Requirements and switches:
+
+- Install the provider SDKs with `penguiflow-lite[llm]`.
+- Provider credentials are checked when the planner is built, so a missing
+  API key raises in `ReactPlanner(...)`, not on the first call.
+- `llm_transport="pydantic-ai"` selects the pydantic-ai transport.
+- `use_native_llm=False` selects the deprecated LiteLLM client for every
+  client the planner builds, and passing `llm_transport` with it raises
+  `ValueError`.
+- A custom `llm_client` replaces only the main client. Auxiliary clients
+  given as strings (`summarizer_llm`, `reflection_llm`, a memory
+  `summarizer_model`) are still built by the native layer, with
+  `llm_transport` if set.
 
 ### `create_native_adapter(...)` input shape
 
@@ -153,7 +164,6 @@ def build_planner() -> ReactPlanner:
     return ReactPlanner(
         llm={"model": "openai/gpt-4o"},
         catalog=catalog,
-        use_native_llm=True,
         json_schema_mode=True,
         temperature=0.0,
     )
@@ -161,7 +171,7 @@ def build_planner() -> ReactPlanner:
 
 ## Troubleshooting checklist
 
-- Did you set `use_native_llm=True` (otherwise the LiteLLM path is used)?
+- Did you pass `use_native_llm=False` (skips the native layer for every client) or a custom `llm_client` (skips it for the main client)?
 - Are your model ids provider-qualified consistently (`openai/...`, `anthropic/...`, etc.)?
 - Are you seeing schema downgrade logs (indicating provider incompatibility with the schema)?
 - Are you relying on native reasoning content for behavior (don’t; it is observability-only)?

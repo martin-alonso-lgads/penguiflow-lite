@@ -59,8 +59,9 @@ class DSPyLLMClient(ReasoningJSONLLMClient):
         DSPyLLMClient is deprecated and unmaintained as of 3.11.0a6. It is no
         longer part of PenguiFlow's supported LLM surface and does not
         participate in built-in rate-limit fallback (``llm_fallback``). Use the
-        native LLM layer (default) or ``transport="pydantic-ai"`` instead; this
-        class will be removed in a future release.
+        native LLM layer instead (the ``ReactPlanner`` default), optionally
+        with ``llm_transport="pydantic-ai"``; this class will be removed in a
+        future release.
 
     This client implements the JSONLLMClient protocol and uses DSPy's signature
     system to generate structured outputs. DSPy handles the prompt engineering
@@ -112,8 +113,8 @@ class DSPyLLMClient(ReasoningJSONLLMClient):
             "PenguiFlow's supported LLM surface and does not participate in "
             "built-in "
             "rate-limit fallback (llm_fallback). Use the native LLM layer "
-            "(default) or "
-            "transport='pydantic-ai' instead.",
+            "instead (the ReactPlanner default), optionally with "
+            "llm_transport='pydantic-ai'.",
             DeprecationWarning,
             stacklevel=2,
         )

@@ -122,7 +122,7 @@ Tools are an untrusted boundary:
 See [[penguiflow-mcp-integration]].
 
 ### 8) Observe + alert
-Use `configure_logging(structured=True)`, a metrics `event_callback`, and LLM tracing. `PENGUIFLOW_LLM_TRACING=mlflow|log` takes effect only on the native LLM layer, so it needs `ReactPlanner(llm=..., use_native_llm=True)` (the default is `False`). Alert on failure-reason share, tool error spikes, latency SLOs and cost. See [[penguiflow-observability]].
+Use `configure_logging(structured=True)`, a metrics `event_callback`, and LLM tracing. `PENGUIFLOW_LLM_TRACING=mlflow|log` takes effect only on the native LLM layer, so it needs `ReactPlanner(llm=...)` without `use_native_llm=False` (native is the default). Alert on failure-reason share, tool error spikes, latency SLOs and cost. See [[penguiflow-observability]].
 
 ### 9) Graceful shutdown
 On `SIGTERM`:

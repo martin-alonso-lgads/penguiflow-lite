@@ -49,6 +49,7 @@ Tests are type-checked like the library, so fakes must match the types they stan
 - `tests/state_store_doubles.py`: `RecordingStateStore`, the required `StateStore` methods. Subclass it and add the capability a test needs.
 - `tests/planner_options.py`: `PlannerOptions`, for helpers that forward `**options` to `ReactPlanner` (`**kwargs: Unpack[PlannerOptions]`).
 - `tests/fake_sdk_clients.py`: real OpenAI and google-genai clients with only their request method replaced, for a provider's `client=` argument.
+- `tests/llm_client_doubles.py`: `RecordingLLMClient`, a `JSONLLMClient` that records calls and finishes with a fixed answer. Pass it as `llm_client=` when a test never needs a real model. A placeholder `llm="..."` string builds a native client, and that checks provider credentials. When a test still needs a placeholder string, such as a `reflection_llm` it replaces with a stub, use the `openai_test_key` fixture from `tests/conftest.py`.
 - Planner fakes subclass the protocol the code depends on, such as `A2APlanner`, `TaskPlanner`, `JSONLLMClient` or `ToolVisibilityPolicy`, and mark its methods `@override`.
 - Replace a method on an object with `monkeypatch.setattr(obj, "name", fake)`, not by assigning to the attribute.
 - To test that invalid input is rejected at runtime, pass it untyped, the way it arrives in practice: `Model.model_validate({...})`, or keyword options read with `json.loads(...)`.

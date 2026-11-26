@@ -167,6 +167,20 @@ class _ClientBuilder:
     fallback: ModelFallbackConfig | None
     cooldown_store: CooldownStore | None
 
+    def __post_init__(self) -> None:
+        """Reject a transport that no client of this builder would use.
+
+        Raises:
+            ValueError: If ``transport`` is set but ``native`` is False.
+        """
+        if self.transport is not None and not self.native:
+            msg = (
+                "llm_transport only applies to the native LLM layer and "
+                "has no effect with use_native_llm=False: remove "
+                "llm_transport, or drop use_native_llm=False."
+            )
+            raise ValueError(msg)
+
     def main(
         self,
         llm: str | Mapping[str, Any],
@@ -513,7 +527,7 @@ def init_react_planner(
     auto_seq_enabled: bool = False,
     auto_seq_execute: bool = False,
     auto_seq_read_only_only: bool = True,
-    use_native_llm: bool = False,
+    use_native_llm: bool = True,
     guardrail_gateway: GuardrailGateway | None = None,
     guardrail_conversation_history_turns: int = 1,
     tool_search_config: ToolSearchConfig | None = None,
@@ -569,8 +583,10 @@ def init_react_planner(
             answer does not validate against ``final_response_model``.
         tool_call_mode: ``"prompted"`` (JSON actions in text) or
             ``"native"`` (provider-native tool calls).
-        llm_transport: Transport for every client of this planner, overriding
-            the model profile's preferred transport.
+        llm_transport: Transport for every client the planner builds,
+            overriding the model profile's preferred transport. Native LLM
+            layer only: it raises ``ValueError`` with
+            ``use_native_llm=False``.
         short_term_memory: Short-term memory configuration.
         background_tasks: Configuration for background task handling.
         error_recovery: Configuration for error recovery strategies.
@@ -583,10 +599,12 @@ def init_react_planner(
         auto_seq_execute: Also execute the selected transition without another
             LLM step (the tool must opt in with ``auto_seq_execute``).
         auto_seq_read_only_only: Only consider read-only tools for auto-seq.
-        use_native_llm: When True, use the native LLM layer (penguiflow.llm)
-            instead of LiteLLM. The native layer provides type-safe requests,
-            provider-specific adapters, and integrated cost tracking.
-            Defaults to False for backward compatibility.
+        use_native_llm: Build every client the planner builds itself (main,
+            summarizer, reflection, memory summarizer) with the native LLM
+            layer (penguiflow.llm, the default). It needs the ``llm``
+            extra, and provider credentials are checked when the planner
+            is built. False selects the deprecated LiteLLM client. A
+            custom ``llm_client`` replaces only the main client.
         guardrail_gateway: Optional guardrail gateway for safety checks.
         guardrail_conversation_history_turns: Conversation turns included in
             guardrail evaluation context.
@@ -790,8 +808,7 @@ def init_react_planner(
     elif llm is None:
         msg = "llm or llm_client must be provided"
         raise ValueError(msg)
-    # Store the flag for auxiliary clients to reference
-    planner.use_native_llm = llm_client is None and use_native_llm
+    planner.use_native_llm = use_native_llm
     builder = _ClientBuilder(
         native=planner.use_native_llm,
         transport=llm_transport,

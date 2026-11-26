@@ -18,17 +18,27 @@ You care about this page when you:
 
 ## Contract surface
 
-### Two integration modes
+### Three integration modes
 
-You can configure `ReactPlanner` in two ways:
+You can configure `ReactPlanner` in three ways:
 
-1. LiteLLM-backed:
-   - `ReactPlanner(llm="gpt-4o-mini", ...)`
-   - (default; `use_native_llm=False`)
-2. Custom client:
+1. Native LLM layer (adapter behind `JSONLLMClient`), the default:
+   - `ReactPlanner(llm="openai/gpt-4o-mini", ...)`
+   - needs the `penguiflow-lite[llm]` extra; provider credentials are checked
+     when the planner is built
+   - `llm_transport="pydantic-ai"` picks the pydantic-ai transport
+2. LiteLLM-backed (deprecated):
+   - `ReactPlanner(llm="gpt-4o-mini", use_native_llm=False, ...)`
+   - needs the `penguiflow-lite[planner]` extra and emits a `DeprecationWarning`
+3. Custom client:
    - `ReactPlanner(llm_client=my_client, ...)`
-3. Native LLM layer (adapter behind `JSONLLMClient`):
-   - `ReactPlanner(llm="...", use_native_llm=True, ...)`
+   - replaces only the main client: `summarizer_llm`, `reflection_llm` and a
+     memory `summarizer_model` given as strings still get clients built by the
+     native layer (or LiteLLM with `use_native_llm=False`)
+
+`use_native_llm` and `llm_transport` apply to every client the planner builds.
+`llm_transport` only applies to the native layer: passing it with
+`use_native_llm=False` raises `ValueError`.
 
 Rate-limit fallback (`llm_fallback=...`) is guaranteed only for PenguiFlow-built
 client paths:
@@ -49,7 +59,8 @@ client (native or LiteLLM) to get fallback.
 > **Deprecated:** `DSPyLLMClient` is deprecated and unmaintained. It is no longer
 > part of PenguiFlow's supported LLM surface and does **not** participate in
 > built-in fallback (constructing it emits a `DeprecationWarning`). Use the
-> native LLM layer (default) or `transport="pydantic-ai"` instead.
+> native LLM layer instead (the default), optionally with
+> `llm_transport="pydantic-ai"`.
 
 For the lower-level `penguiflow.llm.LLMClient`, pass
 `LLMClient(model, fallback=ModelFallbackConfig(...))` (or

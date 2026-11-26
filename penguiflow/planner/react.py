@@ -562,7 +562,7 @@ class ReactPlanner:
         auto_seq_enabled: bool = False,
         auto_seq_execute: bool = False,
         auto_seq_read_only_only: bool = True,
-        use_native_llm: bool = False,
+        use_native_llm: bool = True,
         guardrail_gateway: GuardrailGateway | None = None,
         guardrail_conversation_history_turns: int = 1,
         tool_search: ToolSearchConfig | None = None,

@@ -26,6 +26,8 @@ from penguiflow.planner.react_runtime import (
 )
 from penguiflow.registry import ModelRegistry
 
+from .llm_client_doubles import RecordingLLMClient
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
@@ -145,7 +147,9 @@ def _build_planner(
             registry.register(node_name, UpperArgs, UpperOut)
     catalog = build_catalog(nodes, registry)
     return ReactPlanner(
-        llm="stub-llm", catalog=catalog, event_callback=event_callback
+        llm_client=RecordingLLMClient(),
+        catalog=catalog,
+        event_callback=event_callback,
     )
 
 

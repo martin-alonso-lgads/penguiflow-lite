@@ -767,9 +767,9 @@ class _LiteLLMJSONClient:
         warnings.warn(
             "The litellm-backed client (use_native_llm=False) is "
             "deprecated and will be "
-            "removed in a future release. Use the native LLM layer (default) "
-            "or "
-            "transport='pydantic-ai' instead.",
+            "removed in a future release. Use the native LLM layer "
+            "instead (the default; use_native_llm=True), optionally with "
+            "llm_transport='pydantic-ai'.",
             DeprecationWarning,
             stacklevel=2,
         )

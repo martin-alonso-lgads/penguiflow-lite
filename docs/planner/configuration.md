@@ -23,7 +23,7 @@ Use it when you need:
 
 **Construction time** (static policy + defaults):
 
-- LLM integration: `llm="..."` / `llm_client=...` / `use_native_llm=True`
+- LLM integration: `llm="..."` (native LLM layer by default) / `llm_client=...` / `use_native_llm=False` (deprecated LiteLLM)
 - tool catalog: `catalog=[NodeSpec, ...]` (or `nodes=[Node, ...]` + `registry=ModelRegistry`)
 - budgets: `max_iters`, `deadline_s`, `hop_budget`, `token_budget`
 - safety: `tool_policy`, `guardrail_gateway`, `observation_guardrail`

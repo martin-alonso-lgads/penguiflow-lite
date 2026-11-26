@@ -15,6 +15,8 @@ from penguiflow.planner.models import ToolVisibilityPolicy
 from penguiflow.planner.react_runtime import _tool_visibility_scope
 from penguiflow.registry import ModelRegistry
 
+from .llm_client_doubles import RecordingLLMClient
+
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
@@ -68,7 +70,7 @@ def test_tool_visibility_scope_filters_catalog_and_restores() -> None:
     catalog = build_catalog(
         [Node(echo, name="echo"), Node(shout, name="shout")], registry
     )
-    planner = ReactPlanner(llm="stub-llm", catalog=catalog)
+    planner = ReactPlanner(llm_client=RecordingLLMClient(), catalog=catalog)
 
     original_spec_names = set(planner.spec_by_name)
     original_system_prompt = planner.system_prompt

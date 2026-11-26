@@ -67,8 +67,8 @@ Recommended baseline:
 Recipes in `references/metrics-and-alerts.md`.
 
 ### 5) Trace LLM calls
-Tracing covers the **native LLM adapter only**: `ReactPlanner(use_native_llm=True, ...)` (the default is `False`, the LiteLLM client) or an adapter you build with `create_native_adapter(...)` and pass as `llm_client=`.
-- Zero-code: `export PENGUIFLOW_LLM_TRACING=mlflow` (or `log`) — every native-adapter completion becomes a span with provider, model, tokens, cost and latency (never message contents). Without `use_native_llm=True` the variable does nothing.
+Tracing covers the **native LLM adapter only**: `ReactPlanner(llm="...", ...)` (native by default; `use_native_llm=False` selects the deprecated LiteLLM client) or an adapter you build with `create_native_adapter(...)` and pass as `llm_client=`.
+- Zero-code: `export PENGUIFLOW_LLM_TRACING=mlflow` (or `log`) — every native-adapter completion becomes a span with provider, model, tokens, cost and latency (never message contents). With `use_native_llm=False` the variable does nothing. A custom non-native `llm_client` is not traced, but the auxiliary clients the planner builds from strings are.
 - Explicit: pass `trace_sink=MlflowLLMTraceSink()` / `LoggingLLMTraceSink()` (from `penguiflow.llm.tracing`) to `create_native_adapter(...)`.
 - Raw LLM events (`request_start`/`request_end`/`retry`/`error`): `get_telemetry_hooks().register(callback)` from `penguiflow.llm.telemetry`, with ready-made `create_mlflow_callback()` / `create_prometheus_callback()`. They fire for the standalone `penguiflow.llm.LLMClient` and for the planner's own LLM calls (native adapter and LiteLLM client; `mode` is the output mode, or `native_tools` for native tool calling).
 
@@ -93,7 +93,7 @@ Worked example: `examples/mlflow_llm_tracing/`.
 - **penguiflow logs missing from your root handlers** — `configure_logging` sets `propagate=False`; either use its handler or skip it and configure the `penguiflow` logger yourself.
 - **`event_callback` metrics missing under load** — one shared planner instance with a per-request callback overwritten by another request; set a process-wide metrics callback, or build planners from a factory.
 - **Metric backend OOMs** — tagged by `trace_id`/`session_id`; demote to a log field.
-- **No LLM spans** — `use_native_llm` is False (the default), `PENGUIFLOW_LLM_TRACING` unset or misspelled (a warning is logged), or MLflow not installed.
+- **No LLM spans** — `use_native_llm=False` or a custom non-native `llm_client`, `PENGUIFLOW_LLM_TRACING` unset or misspelled (a warning is logged), or MLflow not installed.
 - **`penguiflow-admin` prints nothing** — the trace id isn't `session:<session_id>`, the store isn't the one behind `StateStoreSessionAdapter`, or the history came from a bare `planner.run()` (not readable by the CLI).
 - **Sensitive data in logs** — tool args or observations logged verbatim; redact via a logging filter.
 

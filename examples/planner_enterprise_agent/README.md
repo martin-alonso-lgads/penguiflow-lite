@@ -625,14 +625,20 @@ See `main.py::_build_nodes()` and `nodes.py::analyze_documents_pipeline()` for f
 
 ### Common Issues
 
-**❌ "No module named 'litellm'"**
+**❌ "OpenAI SDK not installed" (or another provider SDK)**
 
 ```bash
-# Install planner dependencies
-uv sync --extra planner
+# Install planner dependencies and the native LLM layer's provider SDKs
+uv sync --extra planner --extra llm
 ```
 
-**❌ "LiteLLM returned empty content"**
+**❌ Missing credentials when the planner is built**
+
+The native LLM layer checks provider credentials when `ReactPlanner` is built,
+not on the first call. Set the provider's API key (for example
+`OPENAI_API_KEY`) before starting the agent.
+
+**❌ Empty LLM responses**
 
 - Check your API key is valid
 - Verify model name (use `gpt-4o-mini` not `gpt4-mini`)

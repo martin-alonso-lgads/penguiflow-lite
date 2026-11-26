@@ -12,6 +12,8 @@ from penguiflow.planner import BackgroundTasksConfig, ReactPlanner, ToolPolicy
 from penguiflow.registry import ModelRegistry
 from penguiflow.sessions.task_tools import build_task_tool_specs
 
+from .llm_client_doubles import RecordingLLMClient
+
 if TYPE_CHECKING:
     from penguiflow.planner.context import ToolContext
 
@@ -51,7 +53,7 @@ def test_react_planner_fork_filters_tasks_tools() -> None:
     catalog.extend(build_task_tool_specs())
 
     planner = ReactPlanner(
-        llm="stub-llm",
+        llm_client=RecordingLLMClient(),
         catalog=catalog,
         background_tasks=BackgroundTasksConfig(enabled=True),
     )
@@ -73,7 +75,7 @@ def test_react_planner_fork_default_is_equivalent() -> None:
     registry = ModelRegistry()
     registry.register("echo", EchoArgs, EchoOut)
     catalog = build_catalog([Node(echo, name="echo")], registry)
-    planner = ReactPlanner(llm="stub-llm", catalog=catalog)
+    planner = ReactPlanner(llm_client=RecordingLLMClient(), catalog=catalog)
 
     cloned = planner.fork()
     assert set(cloned.spec_by_name) == set(planner.spec_by_name)
@@ -85,7 +87,7 @@ def test_react_planner_fork_inherits_auto_seq_flags() -> None:
     registry.register("echo", EchoArgs, EchoOut)
     catalog = build_catalog([Node(echo, name="echo")], registry)
     planner = ReactPlanner(
-        llm="stub-llm",
+        llm_client=RecordingLLMClient(),
         catalog=catalog,
         auto_seq_enabled=True,
         auto_seq_execute=True,
@@ -106,7 +108,7 @@ def test_react_planner_fork_tool_policy_override_filters_tools() -> None:
     catalog = build_catalog(
         [Node(echo, name="echo"), Node(shout, name="shout")], registry
     )
-    planner = ReactPlanner(llm="stub-llm", catalog=catalog)
+    planner = ReactPlanner(llm_client=RecordingLLMClient(), catalog=catalog)
     assert set(planner.spec_by_name) == {"echo", "shout"}
 
     restricted = planner.fork(tool_policy=ToolPolicy(denied_tools={"shout"}))

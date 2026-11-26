@@ -45,15 +45,15 @@ decisions, etc.
 
 ### Step 1 — Install / environment
 
-You need the planner extra and a configured LLM provider. PenguiFlow reads provider
+You need the planner and llm extras and a configured LLM provider. PenguiFlow reads provider
 credentials from the environment (a `.env` works with `python-dotenv`):
 
 ```bash
-uv add "penguiflow-lite[planner]"        # or: pip install "penguiflow-lite[planner]"
+uv add "penguiflow-lite[planner,llm]"    # or: pip install "penguiflow-lite[planner,llm]"
 ```
 
 ```dotenv
-# .env  — example for Databricks-hosted Claude (any LiteLLM-supported provider works)
+# .env  — example for Databricks-hosted Claude (any provider of the native LLM layer works)
 DATABRICKS_API_BASE=https://<your-workspace>.cloud.databricks.com/serving-endpoints
 DATABRICKS_API_KEY=<token>
 ```
@@ -229,7 +229,6 @@ token-by-token (just like prompted mode), while the `structured` payload arrives
 planner = ReactPlanner(
     llm="databricks/databricks-claude-sonnet-4-5",
     catalog=catalog,
-    use_native_llm=True,         # native adapter (exposes provider function calling)
     tool_call_mode="native",
     final_response_model=Verdict,
     stream_final_response=True,  # answer streams on the answer channel

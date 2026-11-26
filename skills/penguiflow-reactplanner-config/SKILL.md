@@ -6,7 +6,7 @@ description: Configure PenguiFlow ReactPlanner in production codebases (native L
 # PenguiFlow ReactPlanner Config (Enterprise)
 
 Use this skill when you need to **wire, audit, or harden** a ReactPlanner integration:
-- Enable the **native LLM layer** (`use_native_llm=True`) and keep JSON schema mode reliable.
+- Keep the **native LLM layer** (the default, `use_native_llm=True`) and keep JSON schema mode reliable.
 - Explain or rollout the built-in **reflection loop** for post-answer quality control via [[penguiflow-reflection-loop]].
 - Turn on **tool discovery** (`tool_search`/`tool_get`) with **deferred tool activation**.
 - Enable **skills** (`skill_search`/`skill_get`/`skill_list`) and keep them safe under allowlists.
@@ -28,8 +28,8 @@ For copy/paste-ready templates and a full “golden config”, read:
 - Consolidate planner knobs into one place (avoid sprinkling params across call sites).
 - If your app is multi-tenant or session-based, ensure you have a stable `session_id` you can pass in `tool_context`.
 
-### 2) Turn on the native LLM adapter (recommended)
-- Set `use_native_llm=True` (the default is `False`, the LiteLLM client). LLM tracing (`PENGUIFLOW_LLM_TRACING`) only works on the native adapter.
+### 2) Use the native LLM adapter (the default)
+- `use_native_llm` defaults to `True`; `False` selects the deprecated LiteLLM client for every client the planner builds. A custom `llm_client` replaces only the main client; string `summarizer_llm`, `reflection_llm` and memory `summarizer_model` still get native clients. It needs `penguiflow-lite[llm]`, and provider credentials are checked when the planner is built. LLM tracing (`PENGUIFLOW_LLM_TRACING`) only works on the native adapter.
 - Pass `llm` as either a string (e.g. `"openai/gpt-4o"`) or a dict with credentials:
   - `{"model": "openai/gpt-4o", "api_key": "...", "base_url": "..."}`.
 - Keep `json_schema_mode=True` and `temperature=0.0` for planner stability.

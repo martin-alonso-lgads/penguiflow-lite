@@ -125,7 +125,7 @@ Rules:
 
 - If `use_separate_llm=True`, you must provide `reflection_llm`.
 - `reflection_llm` is for critique only; revisions still come from the main planner client.
-- If your app provides a custom `llm_client`, verify the auxiliary reflection-client wiring in your planner factory and tests instead of assuming the generic string-based path.
+- With a custom `llm_client`, `reflection_llm` still builds its own client through the native layer (or LiteLLM with `use_native_llm=False`). A `DSPyLLMClient` derives its reflection client from itself instead.
 
 ## Custom critique criteria
 

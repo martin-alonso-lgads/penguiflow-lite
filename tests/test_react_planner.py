@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import override
 
 from penguiflow.catalog import build_catalog, tool
+from penguiflow.llm.protocol import NativeLLMAdapter
 from penguiflow.llm.types import ImagePart, TextPart
 from penguiflow.node import Node
 from penguiflow.planner import (
@@ -41,6 +42,7 @@ from penguiflow.planner.guardrails.gateway import (
 )
 from penguiflow.planner.guardrails.protocols import GuardrailRule
 from penguiflow.planner.guardrails.registry import RuleRegistry
+from penguiflow.planner.llm import _LiteLLMJSONClient
 from penguiflow.planner.llm_context_hooks import LLMContextHook
 from penguiflow.planner.memory import (
     MemoryBudget,
@@ -64,6 +66,7 @@ from penguiflow.rich_output.runtime import (
 from penguiflow.state.protocol import SupportsPlannerState
 from penguiflow.steering.guard_inbox import InMemoryGuardInbox
 
+from .llm_client_doubles import RecordingLLMClient
 from .state_store_doubles import RecordingStateStore
 
 if TYPE_CHECKING:
@@ -2000,7 +2003,9 @@ async def test_react_planner_litellm_guard_raises_runtime_error() -> None:
     registry = ModelRegistry()
     registry.register("triage", Query, Intent)
     nodes = [Node(triage, name="triage")]
-    planner = ReactPlanner(llm="dummy", nodes=nodes, registry=registry)
+    planner = ReactPlanner(
+        llm="dummy", nodes=nodes, registry=registry, use_native_llm=False
+    )
     trajectory = Trajectory(query="hi")
     # When litellm is installed, it raises BadRequestError for invalid model
     # names
@@ -2012,6 +2017,80 @@ async def test_react_planner_litellm_guard_raises_runtime_error() -> None:
     assert "LiteLLM is not installed" in str(
         exc.value
     ) or "LLM Provider NOT provided" in str(exc.value)
+
+
+@pytest.mark.usefixtures("openai_test_key")
+def test_react_planner_defaults_to_native_llm() -> None:
+    """A planner built without use_native_llm uses the native layer."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        planner = ReactPlanner(llm="openai/gpt-4o-mini", catalog=[])
+
+    assert isinstance(planner.client, NativeLLMAdapter)
+    assert planner.use_native_llm is True
+    assert not [
+        warning
+        for warning in caught
+        if "litellm-backed client" in str(warning.message)
+    ]
+
+
+def test_react_planner_rejects_llm_transport_without_native_llm() -> None:
+    """llm_transport with use_native_llm=False raises instead of no-op."""
+    with pytest.raises(ValueError, match="llm_transport"):
+        ReactPlanner(
+            llm="openai/gpt-4o-mini",
+            catalog=[],
+            use_native_llm=False,
+            llm_transport="pydantic-ai",
+        )
+
+
+@pytest.mark.usefixtures("openai_test_key")
+def test_custom_client_keeps_native_auxiliary_clients() -> None:
+    """A custom llm_client replaces only the main client."""
+    main_client = RecordingLLMClient()
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        planner = ReactPlanner(
+            llm_client=main_client,
+            catalog=[],
+            summarizer_llm="openai/gpt-4o-mini",
+            reflection_config=ReflectionConfig(
+                enabled=True, use_separate_llm=True
+            ),
+            reflection_llm="openai/gpt-4o-mini",
+            short_term_memory=ShortTermMemoryConfig(
+                strategy="rolling_summary",
+                summarizer_model="openai/gpt-4o-mini",
+            ),
+        )
+
+    assert planner.client is main_client
+    assert isinstance(planner.summarizer_client, NativeLLMAdapter)
+    assert isinstance(planner.reflection_client, NativeLLMAdapter)
+    assert isinstance(planner.memory_summarizer_client, NativeLLMAdapter)
+    assert not [
+        warning
+        for warning in caught
+        if "litellm-backed client" in str(warning.message)
+    ]
+
+
+def test_custom_client_auxiliary_clients_respect_use_native_llm_false() -> (
+    None
+):
+    """use_native_llm=False still selects LiteLLM for auxiliary clients."""
+    with pytest.warns(DeprecationWarning, match="litellm-backed client"):
+        planner = ReactPlanner(
+            llm_client=RecordingLLMClient(),
+            catalog=[],
+            use_native_llm=False,
+            summarizer_llm="openai/gpt-4o-mini",
+        )
+
+    assert isinstance(planner.summarizer_client, _LiteLLMJSONClient)
 
 
 @pytest.mark.asyncio()
@@ -3723,6 +3802,7 @@ async def test_planner_tracks_llm_costs() -> None:
 
 
 @pytest.mark.asyncio()
+@pytest.mark.usefixtures("openai_test_key")
 async def test_cost_tracking_with_reflection_and_summarizer() -> None:
     """Costs are tracked per call type, reflection included."""
     main_client = CostStubClient(

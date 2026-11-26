@@ -65,7 +65,7 @@ from penguiflow.planner.react import ReactPlanner
 planner = ReactPlanner(
     llm={"model": "openai/gpt-4o", "api_key": "...", "base_url": None},
     catalog=...,  # your tools (or nodes= plus registry=)
-    use_native_llm=True,  # default False (LiteLLM client)
+    use_native_llm=True,  # the default; False is the deprecated LiteLLM client
     temperature=0.0,
     json_schema_mode=True,
 )

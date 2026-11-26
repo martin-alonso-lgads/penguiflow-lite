@@ -40,6 +40,8 @@ from penguiflow.llm.types import (
     ToolSpec,
 )
 
+from .llm_client_doubles import RecordingLLMClient
+
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
@@ -620,6 +622,22 @@ class TestTransportSelection:
             )
             mock_provider_cls.assert_called()
             assert planner.llm_transport == "pydantic-ai"
+
+    def test_custom_client_auxiliary_clients_use_llm_transport(self) -> None:
+        """llm_transport reaches auxiliary clients next to a custom client."""
+        from penguiflow.planner import ReactPlanner
+
+        main_client = RecordingLLMClient()
+        with patch(f"{MODULE}.PydanticAIProvider") as mock_provider_cls:
+            mock_provider_cls.return_value = MagicMock(model="gpt-4o")
+            planner = ReactPlanner(
+                llm_client=main_client,
+                llm_transport="pydantic-ai",
+                summarizer_llm="gpt-4o",
+                catalog=[],
+            )
+            mock_provider_cls.assert_called_once()
+            assert planner.client is main_client
 
     def test_react_planner_invalid_llm_transport_fails_loudly(self) -> None:
         """ReAct planner invalid LLM transport fails loudly."""
