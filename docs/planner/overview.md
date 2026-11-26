@@ -78,7 +78,7 @@ Treat the split as a **security boundary**.
   - `max_iters` (default 8), `hop_budget`, and `deadline_s`
 - Set concurrency intentionally:
   - planner safety: `absolute_max_parallel` (default 50)
-  - per-call: `planning_hints.max_parallel`
+  - per planner: `planning_hints.max_parallel`
   - per-tool source: ToolNode `ExternalToolConfig.max_concurrency`
 
 ## Failure modes & recovery

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from . import prompts
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 
 class _ConstraintTracker:
@@ -122,6 +122,20 @@ class _CostTracker:
     def record_summarizer_call(self, cost: float) -> None:
         self._total_cost_usd += cost
         self._summarizer_llm_calls += 1
+
+    @classmethod
+    def from_snapshot(cls, snapshot: Mapping[str, Any]) -> _CostTracker:
+        """Rebuild a tracker from a :meth:`snapshot`, e.g. on resume."""
+        tracker = cls()
+        tracker._total_cost_usd = float(snapshot.get("total_cost_usd", 0.0))
+        tracker._main_llm_calls = int(snapshot.get("main_llm_calls", 0))
+        tracker._reflection_llm_calls = int(
+            snapshot.get("reflection_llm_calls", 0)
+        )
+        tracker._summarizer_llm_calls = int(
+            snapshot.get("summarizer_llm_calls", 0)
+        )
+        return tracker
 
     def snapshot(self) -> dict[str, Any]:
         return {

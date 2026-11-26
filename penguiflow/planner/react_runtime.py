@@ -680,9 +680,7 @@ def _apply_visible_catalog(
 
     planning_hints = getattr(planner, "planning_hints", None)
     hints_payload = None
-    if planning_hints is not None and not getattr(
-        planning_hints, "empty", True
-    ):
+    if planning_hints is not None and not planning_hints.empty():
         hints_payload = planning_hints.to_prompt_payload()
     planner.system_prompt = prompts.build_system_prompt(
         planner.catalog_records,
@@ -1402,6 +1400,12 @@ async def resume(
             record.constraints,
             time_source=planner.time_source,
         )
+    # Continue the paused run's cost; records saved without one start at 0.
+    planner.cost_tracker = (
+        _CostTracker.from_snapshot(record.cost)
+        if record.cost is not None
+        else _CostTracker()
+    )
 
     # Emit resume event
     planner.emit_event(

@@ -17,6 +17,7 @@ class _PauseRecord:
     payload: dict[str, Any]
     constraints: dict[str, Any] | None = None
     tool_context: dict[str, Any] | None = None
+    cost: dict[str, Any] | None = None
 
 
 class _PlannerPauseError(Exception):

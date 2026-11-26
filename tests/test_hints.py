@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from penguiflow.planner import ReactPlanner
 from penguiflow.planner.hints import _PlanningHints
+
+from .llm_client_doubles import RecordingLLMClient
 
 
 def test_planning_hints_from_mapping_empty() -> None:
@@ -179,3 +182,21 @@ def test_planning_hints_empty_false_budget() -> None:
     """empty() should return False when budget_hints populated."""
     hints = _PlanningHints((), (), set(), set(), (), None, {"key": "value"})
     assert hints.empty() is False
+
+
+async def test_planning_hints_reach_the_system_prompt_of_a_run() -> None:
+    """The system prompt rebuilt for a run still carries the hints."""
+    client = RecordingLLMClient()
+    planner = ReactPlanner(
+        llm_client=client,
+        catalog=[],
+        planning_hints={"disallow_nodes": ["forbidden_tool"]},
+    )
+
+    await planner.run("question")
+
+    system_message = client.calls[0].messages[0]
+    assert system_message["role"] == "system"
+    assert "Disallowed tools: ['forbidden_tool']" in str(
+        system_message["content"]
+    )

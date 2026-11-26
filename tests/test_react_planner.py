@@ -23,6 +23,7 @@ from penguiflow.planner import (
     PlannerFinish,
     PlannerPause,
     ReactPlanner,
+    prompts,
 )
 from penguiflow.planner.guardrails import (
     GuardrailAction,
@@ -42,7 +43,7 @@ from penguiflow.planner.guardrails.gateway import (
 )
 from penguiflow.planner.guardrails.protocols import GuardrailRule
 from penguiflow.planner.guardrails.registry import RuleRegistry
-from penguiflow.planner.llm import _LiteLLMJSONClient
+from penguiflow.planner.llm import _LiteLLMJSONClient, summarise_trajectory
 from penguiflow.planner.llm_context_hooks import LLMContextHook
 from penguiflow.planner.memory import (
     MemoryBudget,
@@ -2332,6 +2333,97 @@ async def test_react_planner_invokes_summarizer_client() -> None:
     await planner.run("Trigger summariser")
 
     assert summarizer.calls, "Expected summarizer to be invoked"
+
+
+@pytest.mark.asyncio()
+async def test_summariser_compares_estimated_tokens_with_token_budget() -> (
+    None
+):
+    """The summarizer runs only when the summary's tokens exceed the budget."""
+    query = "Explain how the planner condenses a long history. " * 10
+    summarizer = SummarizerStub()
+    planner = make_planner(RecordingLLMClient(), token_budget=1)
+    planner.summarizer_client = summarizer
+    summary_text = prompts.render_summary(
+        Trajectory(query=query).compress().compact()
+    )
+    tokens = planner.estimate_size(
+        [{"role": "system", "content": summary_text}]
+    )
+    assert len(summary_text) > tokens
+
+    planner.token_budget = tokens
+    await summarise_trajectory(planner, Trajectory(query=query))
+    assert summarizer.calls == []
+
+    planner.token_budget = tokens - 1
+    await summarise_trajectory(planner, Trajectory(query=query))
+    assert len(summarizer.calls) == 1
+
+
+@pytest.mark.asyncio()
+async def test_resume_continues_the_cost_of_the_paused_run() -> None:
+    """A run resumed on another planner reports the cost of both halves."""
+
+    class Store(RecordingStateStore, SupportsPlannerState):
+        """State store that keeps pause records in a dict."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.records: dict[str, dict[str, Any]] = {}
+
+        @override
+        async def save_planner_state(
+            self, token: str, payload: dict[str, Any]
+        ) -> None:
+            self.records[token] = payload
+
+        @override
+        async def load_planner_state(self, token: str) -> dict[str, Any]:
+            return self.records[token]
+
+    registry = ModelRegistry()
+    registry.register("approval", Intent, Intent)
+    catalog = build_catalog([Node(approval_gate, name="approval")], registry)
+    store = Store()
+    first = CostStubClient(
+        [
+            (
+                {
+                    "thought": "approval",
+                    "next_node": "approval",
+                    "args": {"intent": "docs"},
+                },
+                0.5,
+            )
+        ]
+    )
+    second = CostStubClient(
+        [
+            (
+                {
+                    "thought": "finish",
+                    "next_node": None,
+                    "args": {"raw_answer": "done"},
+                },
+                0.25,
+            )
+        ]
+    )
+    pausing = ReactPlanner(
+        llm_client=first, catalog=catalog, state_store=store
+    )
+    resuming = ReactPlanner(
+        llm_client=second, catalog=catalog, state_store=store
+    )
+
+    paused = await pausing.run("Share metrics with approval")
+    assert isinstance(paused, PlannerPause)
+    finished = await resuming.resume(paused.resume_token, user_input="ok")
+
+    assert isinstance(finished, PlannerFinish)
+    assert finished.metadata["cost"]["total_cost_usd"] == 0.75
+    assert finished.metadata["cost"]["main_llm_calls"] == 2
 
 
 @pytest.mark.asyncio()

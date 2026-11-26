@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from typing_extensions import override
 
+from penguiflow.llm.errors import (
+    LLMContextLengthError,
+    LLMInvalidRequestError,
+)
+from penguiflow.planner import ReactPlanner
 from penguiflow.planner.compress import (
     _estimate_trajectory_size,
     _is_large_observation,
@@ -20,8 +27,15 @@ from penguiflow.planner.error_recovery import (
     step_with_recovery,
 )
 from penguiflow.planner.llm import LLMErrorType, classify_llm_error
-from penguiflow.planner.models import PlannerAction
+from penguiflow.planner.models import (
+    JSONLLMClient,
+    PlannerAction,
+    PlannerFinish,
+)
 from penguiflow.planner.trajectory import Trajectory, TrajectoryStep
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
 
 # --- ErrorRecoveryConfig tests ---
 
@@ -795,3 +809,76 @@ async def test_compress_trajectory_finish_action() -> None:
     observation = compressed.steps[0].llm_observation
     assert isinstance(observation, dict)
     assert observation["_compressed"] is True
+
+
+# --- ReactPlanner integration ---
+
+
+class _RaisingLLMClient(JSONLLMClient):
+    """LLM client whose every call raises ``error``."""
+
+    def __init__(self, error: Exception) -> None:
+        """Raise ``error`` on every call."""
+        self.error = error
+        self.calls: list[
+            tuple[
+                list[Mapping[str, Any]],
+                Mapping[str, Any] | None,
+                bool,
+                Callable[[str, bool], None] | None,
+            ]
+        ] = []
+
+    @override
+    async def complete(
+        self,
+        *,
+        messages: Sequence[Mapping[str, Any]],
+        response_format: Mapping[str, Any] | None = None,
+        stream: bool = False,
+        on_stream_chunk: Callable[[str, bool], None] | None = None,
+    ) -> tuple[str, float]:
+        self.calls.append(
+            (list(messages), response_format, stream, on_stream_chunk)
+        )
+        raise self.error
+
+
+def test_classify_llm_error_native_invalid_request() -> None:
+    """The native layer's 4xx error is a bad request."""
+    error = LLMInvalidRequestError("unsupported field")
+    assert classify_llm_error(error) == LLMErrorType.BAD_REQUEST_OTHER
+
+
+def test_classify_llm_error_native_context_length() -> None:
+    """The native layer's context-length error needs no message match."""
+    error = LLMContextLengthError("request rejected")
+    assert classify_llm_error(error) == LLMErrorType.CONTEXT_LENGTH_EXCEEDED
+
+
+async def test_run_finishes_gracefully_on_native_invalid_request() -> None:
+    """A native 4xx error ends the run with an apology answer."""
+    client = _RaisingLLMClient(LLMInvalidRequestError("unsupported field"))
+    planner = ReactPlanner(llm_client=client, catalog=[])
+
+    result = await planner.run("question")
+
+    assert isinstance(result, PlannerFinish)
+    assert result.reason == "answer_complete"
+    assert client.calls
+
+
+async def test_planner_run_loop_uses_configured_error_recovery() -> None:
+    """``ReactPlanner.run_loop`` honours ``error_recovery``."""
+
+    class BadRequestError(Exception):
+        pass
+
+    planner = ReactPlanner(
+        llm_client=_RaisingLLMClient(BadRequestError("invalid request")),
+        catalog=[],
+        error_recovery=ErrorRecoveryConfig(enabled=False),
+    )
+
+    with pytest.raises(BadRequestError):
+        await planner.run_loop(Trajectory(query="question"), tracker=None)

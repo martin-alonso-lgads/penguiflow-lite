@@ -47,7 +47,6 @@ from .llm import _LiteLLMJSONClient
 from .memory import ShortTermMemory, ShortTermMemoryConfig
 from .memory_integration import _ShortTermMemorySummary
 from .models import (
-    ActionFormat,
     BackgroundTasksConfig,
     ClarificationResponse,
     JSONLLMClient,
@@ -520,7 +519,6 @@ def init_react_planner(
     short_term_memory: ShortTermMemory | ShortTermMemoryConfig | None = None,
     background_tasks: BackgroundTasksConfig | None = None,
     error_recovery: ErrorRecoveryConfig | None = None,
-    action_format: str = ActionFormat.AUTO,
     multi_action_sequential: bool = False,
     multi_action_read_only_only: bool = True,
     multi_action_max_tools: int = 2,
@@ -561,7 +559,7 @@ def init_react_planner(
             failures.
         arg_fill_enabled: Enable automatic argument filling.
         deadline_s: Wall-clock deadline in seconds.
-        hop_budget: Maximum number of planning hops.
+        hop_budget: Maximum tool executions per run.
         time_source: Custom time source callable.
         event_callback: Callback for planner events.
         llm_timeout_s: LLM request timeout in seconds.
@@ -571,7 +569,7 @@ def init_react_planner(
             "high").
         reasoning_display: Reasoning display mode ("summarized" or "omitted").
         llm_fallback: Optional ModelFallbackConfig enabling rate-limit fallback
-            across an ordered chain of models (native LLM layer only).
+            across an ordered chain of models.
         absolute_max_parallel: Maximum parallel tool executions.
         reflection_config: Configuration for reflection/critique.
         reflection_llm: Separate LLM for reflection.
@@ -590,7 +588,6 @@ def init_react_planner(
         short_term_memory: Short-term memory configuration.
         background_tasks: Configuration for background task handling.
         error_recovery: Configuration for error recovery strategies.
-        action_format: Action format mode (auto, json, etc.).
         multi_action_sequential: Execute multiple actions sequentially.
         multi_action_read_only_only: Only allow read-only actions in parallel.
         multi_action_max_tools: Maximum tools per multi-action.
@@ -659,13 +656,10 @@ def init_react_planner(
         if nodes is None or registry is None:
             msg = "Either catalog or (nodes and registry) must be provided"
             raise ValueError(msg)
-        default_loading = (
-            tool_search_config.default_loading_mode
-            if tool_search_config.enabled
-            else ToolLoadingMode.ALWAYS
-        )
         catalog = build_catalog(
-            nodes, registry, default_loading_mode=default_loading
+            nodes,
+            registry,
+            default_loading_mode=default_loading_mode(tool_search_config),
         )
 
     specs = list(catalog)
@@ -677,11 +671,10 @@ def init_react_planner(
         planner,
         final_response_model=final_response_model,
         final_response_retries=final_response_retries,
-        llm_transport=llm_transport,
         stream_final_response=stream_final_response,
         tool_call_mode=tool_call_mode,
     )
-    specs = _apply_tool_policy(planner, specs=specs, tool_policy=tool_policy)
+    specs = _apply_tool_policy(specs=specs, tool_policy=tool_policy)
 
     _init_tool_catalog(
         planner, specs=specs, tool_search_config=tool_search_config
@@ -728,8 +721,6 @@ def init_react_planner(
     planner.repair_attempts = repair_attempts
     planner.max_consecutive_arg_failures = max_consecutive_arg_failures
     planner.arg_fill_enabled = arg_fill_enabled
-    planner.action_format = action_format
-    planner.json_schema_mode = json_schema_mode
     planner.token_budget = token_budget
     planner.pause_enabled = pause_enabled
     planner.state_store = state_store
@@ -764,9 +755,7 @@ def init_react_planner(
     planner.event_buffer = []
     planner.absolute_max_parallel = absolute_max_parallel
     planner.use_native_reasoning = use_native_reasoning
-    planner.reasoning_effort = reasoning_effort
     reasoning_display = validate_reasoning_display(reasoning_display)
-    planner.reasoning_display = reasoning_display
     _init_skills_provider(
         planner,
         skills_config=skills_config,
@@ -784,7 +773,6 @@ def init_react_planner(
     planner.clarification_client = None
     planner.reflection_config = reflection_config
     planner.action_seq = 0
-    planner.ready_answer_seq = None
     planner.multi_action_sequential = bool(multi_action_sequential)
     planner.multi_action_read_only_only = bool(multi_action_read_only_only)
     planner.multi_action_max_tools = int(multi_action_max_tools)
@@ -836,6 +824,19 @@ def init_react_planner(
         reflection_config=reflection_config,
         reflection_llm=reflection_llm,
     )
+
+
+def default_loading_mode(
+    tool_search_config: ToolSearchConfig | None,
+) -> ToolLoadingMode:
+    """Return the loading mode for tools built from nodes.
+
+    Tool search defers tools by its ``default_loading_mode``; without tool
+    search every tool is always loaded.
+    """
+    if tool_search_config is None or not tool_search_config.enabled:
+        return ToolLoadingMode.ALWAYS
+    return tool_search_config.default_loading_mode
 
 
 def _add_tool_search_specs(
@@ -942,7 +943,6 @@ def _init_final_response(
     *,
     final_response_model: type[BaseModel] | None,
     final_response_retries: int,
-    llm_transport: str | None,
     stream_final_response: bool,
     tool_call_mode: str,
 ) -> None:
@@ -955,7 +955,6 @@ def _init_final_response(
         )
         raise ValueError(msg)
     planner.tool_call_mode = tool_call_mode
-    planner.llm_transport = llm_transport
     planner.final_response_model = final_response_model
     planner.final_response_retries = final_response_retries
     planner.final_response_schema = None
@@ -968,13 +967,11 @@ def _init_final_response(
 
 
 def _apply_tool_policy(
-    planner: ReactPlanner,
     *,
     specs: list[NodeSpec],
     tool_policy: ToolPolicy | None,
 ) -> list[NodeSpec]:
     """Drop the tools the policy disallows, logging what was removed."""
-    planner.tool_policy = tool_policy
     if tool_policy is not None:
         filtered_specs: list[NodeSpec] = []
         removed: list[str] = []

@@ -6,9 +6,14 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from penguiflow.catalog import build_catalog, tool
+from penguiflow.catalog import ToolLoadingMode, build_catalog, tool
 from penguiflow.node import Node
-from penguiflow.planner import BackgroundTasksConfig, ReactPlanner, ToolPolicy
+from penguiflow.planner import (
+    BackgroundTasksConfig,
+    ReactPlanner,
+    ToolPolicy,
+    ToolSearchConfig,
+)
 from penguiflow.registry import ModelRegistry
 from penguiflow.sessions.task_tools import build_task_tool_specs
 
@@ -78,6 +83,28 @@ def test_react_planner_fork_default_is_equivalent() -> None:
     planner = ReactPlanner(llm_client=RecordingLLMClient(), catalog=catalog)
 
     cloned = planner.fork()
+    assert set(cloned.spec_by_name) == set(planner.spec_by_name)
+
+
+def test_react_planner_fork_keeps_deferred_loading_from_nodes() -> None:
+    """A fork built from nodes keeps tool search's deferred loading."""
+    registry = ModelRegistry()
+    registry.register("echo", EchoArgs, EchoOut)
+    registry.register("shout", EchoArgs, EchoOut)
+    planner = ReactPlanner(
+        llm_client=RecordingLLMClient(),
+        nodes=[Node(echo, name="echo"), Node(shout, name="shout")],
+        registry=registry,
+        tool_search=ToolSearchConfig(
+            enabled=True,
+            default_loading_mode=ToolLoadingMode.DEFERRED,
+            always_loaded_patterns=["echo"],
+        ),
+    )
+
+    cloned = planner.fork()
+
+    assert "shout" not in planner.spec_by_name
     assert set(cloned.spec_by_name) == set(planner.spec_by_name)
 
 

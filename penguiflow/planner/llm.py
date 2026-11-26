@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING, Any, TypeGuard, get_args, get_origin
 
 from pydantic import BaseModel
 
-from ..llm.errors import LLMRateLimitError
+from ..llm.errors import (
+    LLMContextLengthError,
+    LLMInvalidRequestError,
+    LLMRateLimitError,
+)
 from ..llm.profiles import get_profile
 from ..llm.telemetry import LLMCallTelemetry
 from ..llm.types import TextPart
@@ -96,11 +100,17 @@ def classify_llm_error(exc: Exception) -> LLMErrorType:
         return LLMErrorType.SERVICE_UNAVAILABLE
 
     # Check for context length exceeded errors
-    if any(pattern in error_str for pattern in _CONTEXT_LENGTH_PATTERNS):
+    if isinstance(exc, LLMContextLengthError) or any(
+        pattern in error_str for pattern in _CONTEXT_LENGTH_PATTERNS
+    ):
         return LLMErrorType.CONTEXT_LENGTH_EXCEEDED
 
-    # Check for other bad request errors
-    if "BadRequest" in error_type_name:
+    # Check for other bad request errors (LiteLLM's BadRequestError and the
+    # native layer's LLMInvalidRequestError)
+    if (
+        isinstance(exc, LLMInvalidRequestError)
+        or "BadRequest" in error_type_name
+    ):
         return LLMErrorType.BAD_REQUEST_OTHER
 
     return LLMErrorType.UNKNOWN
@@ -1767,7 +1777,8 @@ async def summarise_trajectory(
     if (
         planner.summarizer_client is not None
         and planner.token_budget is not None
-        and len(summary_text) > planner.token_budget
+        and _estimate_size([{"role": "system", "content": summary_text}])
+        > planner.token_budget
     ):
         messages = prompts.build_summarizer_messages(
             trajectory.query,

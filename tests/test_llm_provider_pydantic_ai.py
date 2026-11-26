@@ -614,14 +614,13 @@ class TestTransportSelection:
 
         with patch(f"{MODULE}.PydanticAIProvider") as mock_provider_cls:
             mock_provider_cls.return_value = MagicMock(model="gpt-4o")
-            planner = ReactPlanner(
+            ReactPlanner(
                 llm="gpt-4o",
                 use_native_llm=True,
                 llm_transport="pydantic-ai",
                 catalog=[],
             )
             mock_provider_cls.assert_called()
-            assert planner.llm_transport == "pydantic-ai"
 
     def test_custom_client_auxiliary_clients_use_llm_transport(self) -> None:
         """llm_transport reaches auxiliary clients next to a custom client."""

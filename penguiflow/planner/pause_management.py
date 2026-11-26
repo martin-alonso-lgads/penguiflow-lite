@@ -74,6 +74,7 @@ async def _record_pause(
         payload=dict(pause_payload.payload),
         constraints=tracker.snapshot() if tracker is not None else None,
         tool_context=dict(snapshot.tool_context or {}),
+        cost=planner.cost_tracker.snapshot(),
     )
     await _store_pause_record(planner, pause_payload.resume_token, record)
 
@@ -126,6 +127,7 @@ def _pause_record_from_state(result: object, token: str) -> _PauseRecord:
     payload = dict(result.get("payload", {}))
     reason = result.get("reason", "await_input")
     constraints = result.get("constraints")
+    cost = result.get("cost")
     tool_context_payload = result.get("tool_context")
     tool_context = (
         dict(tool_context_payload)
@@ -138,6 +140,7 @@ def _pause_record_from_state(result: object, token: str) -> _PauseRecord:
         payload=payload,
         constraints=constraints,
         tool_context=tool_context,
+        cost=dict(cost) if isinstance(cost, Mapping) else None,
     )
 
 
@@ -205,4 +208,5 @@ def _serialise_pause_record(record: _PauseRecord) -> dict[str, Any]:
         if record.constraints is not None
         else None,
         "tool_context": tool_context,
+        "cost": dict(record.cost) if record.cost is not None else None,
     }

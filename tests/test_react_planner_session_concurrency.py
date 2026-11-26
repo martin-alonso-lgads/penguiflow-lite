@@ -13,7 +13,7 @@ from typing_extensions import override
 
 from penguiflow.catalog import build_catalog
 from penguiflow.node import Node
-from penguiflow.planner import ReactPlanner
+from penguiflow.planner import PlannerEvent, ReactPlanner
 from penguiflow.planner.models import JSONLLMClient
 from penguiflow.registry import ModelRegistry
 
@@ -113,3 +113,31 @@ async def test_shared_planner_allows_concurrent_different_sessions() -> None:
 
     client.allow_first_finish.set()
     await asyncio.gather(t1, t2)
+
+
+@pytest.mark.asyncio
+async def test_overlapping_same_session_calls_keep_the_event_callback() -> (
+    None
+):
+    """A call queued behind another on its session still emits events."""
+    client = _BarrierClient()
+    planner = _make_minimal_planner(client)
+    finished: list[PlannerEvent] = []
+
+    def record_finish(event: PlannerEvent) -> None:
+        if event.event_type == "finish":
+            finished.append(event)
+
+    planner.event_callback = record_finish
+
+    async def _run() -> object:
+        return await planner.run("hi", tool_context={"session_id": "s1"})
+
+    t1 = asyncio.create_task(_run())
+    await client.first_started.wait()
+    t2 = asyncio.create_task(_run())
+    await asyncio.sleep(0)
+
+    client.allow_first_finish.set()
+    await asyncio.gather(t1, t2)
+    assert len(finished) == 2
