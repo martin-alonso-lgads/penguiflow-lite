@@ -469,6 +469,9 @@ def _init_action_schema(
         "json_schema": {
             "name": "planner_action",
             "schema": action_schema_payload,
+            # ``args`` is open-ended per tool, which strict structured
+            # outputs cannot express.
+            "strict": False,
         },
     }
     planner.action_schema = action_schema

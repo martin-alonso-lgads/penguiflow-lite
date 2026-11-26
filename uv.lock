@@ -2933,7 +2933,7 @@ wheels = [
 
 [[package]]
 name = "penguiflow-lite"
-version = "11.0.0"
+version = "11.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "click" },

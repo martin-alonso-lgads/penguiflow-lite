@@ -16,6 +16,7 @@ from penguiflow.llm.protocol import (
     NativeLLMAdapter,
     create_native_adapter,
 )
+from penguiflow.llm.providers.base import _to_openai_response_format
 from penguiflow.llm.types import (
     AudioPart,
     CompletionResponse,
@@ -474,6 +475,57 @@ class TestNativeLLMAdapter:
             assert request.structured_output is not None
             assert request.structured_output.name == "planner_action"
             assert request.structured_output.strict is True
+
+    def test_build_request_openai_keeps_non_strict_json_schema(self) -> None:
+        """A schema marked non-strict reaches OpenAI as non-strict JSON schema.
+
+        The planner's open ``args`` object can't pass strict validation, so
+        it must not be sent strict, nor collapsed to ``json_object``.
+        """
+        with patch("penguiflow.llm.protocol.create_provider") as mock_create:
+            mock_provider = MagicMock()
+            mock_provider.model = "gpt-4o-mini"
+            mock_provider.provider_name = "openai"
+            mock_create.return_value = mock_provider
+
+            adapter = NativeLLMAdapter(
+                "openai/gpt-4o-mini", json_schema_mode=True
+            )
+            messages = adapter.convert_messages(
+                [{"role": "user", "content": "test"}]
+            )
+            schema = {
+                "type": "object",
+                "properties": {
+                    "next_node": {"type": "string"},
+                    "args": {"type": "object"},
+                },
+                "required": ["next_node", "args"],
+                "additionalProperties": False,
+            }
+
+            request = adapter.build_request(
+                messages,
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "planner_action",
+                        "schema": schema,
+                        "strict": False,
+                    },
+                },
+            )
+
+            assert request.structured_output is not None
+            assert request.structured_output.strict is False
+            assert _to_openai_response_format(request.structured_output) == {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "planner_action",
+                    "schema": schema,
+                    "strict": False,
+                },
+            }
 
     def test_build_request_openrouter_stepfun_route_uses_text_mode(
         self,
