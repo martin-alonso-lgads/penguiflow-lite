@@ -15,8 +15,8 @@ Use it when you want an LLM-driven workflow that is:
 - **operationally observable** (structured `PlannerEvent` stream),
 - **composable** (tools come from the same Node + catalog system).
 
-!!! tip
-    Planner features require installing `penguiflow[planner]`.
+> [!TIP]
+> Planner features require installing `penguiflow-lite[planner,llm]`.
 
 ## Non-goals / boundaries
 
@@ -24,10 +24,10 @@ Use it when you want an LLM-driven workflow that is:
 - It does **not** provide durable session storage by default. Durability is via an optional `StateStore`.
 - It is **not thread-safe** and must not be used concurrently from multiple tasks on the same instance.
 
-!!! warning
-    `ReactPlanner` has mutable per-run state. It provides an internal *per-session dispatch* hotfix:
-    if you supply a `session_id` (in `tool_context` or `MemoryKey`) calls are serialized per session.
-    If you do not provide a session id, calls are serialized globally on a fallback lock.
+> [!WARNING]
+> `ReactPlanner` has mutable per-run state. It provides an internal *per-session dispatch* hotfix:
+> if you supply a `session_id` (in `tool_context` or `MemoryKey`) calls are serialized per session.
+> If you do not provide a session id, calls are serialized globally on a fallback lock.
 
 ## Contract surface
 
@@ -35,7 +35,7 @@ Use it when you want an LLM-driven workflow that is:
 
 At construction time you provide:
 
-- an LLM: `llm="..."` (LiteLLM) **or** `llm_client=JSONLLMClient`
+- an LLM: `llm="..."` (native LLM layer) **or** `llm_client=JSONLLMClient`
 - a tool catalog: `catalog=[NodeSpec, ...]` **or** `nodes=[Node, ...]` + `registry=ModelRegistry`
 
 Per call you commonly provide:
@@ -78,7 +78,7 @@ Treat the split as a **security boundary**.
   - `max_iters` (default 8), `hop_budget`, and `deadline_s`
 - Set concurrency intentionally:
   - planner safety: `absolute_max_parallel` (default 50)
-  - per-call: `planning_hints.max_parallel`
+  - per planner: `planning_hints.max_parallel`
   - per-tool source: ToolNode `ExternalToolConfig.max_concurrency`
 
 ## Failure modes & recovery

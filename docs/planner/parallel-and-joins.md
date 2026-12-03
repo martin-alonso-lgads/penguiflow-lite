@@ -10,7 +10,6 @@ Use planner-level parallelism when the task decomposes into independent subqueri
 
 ## Non-goals / boundaries
 
-- This is not runtime-level fan-out/fan-in (see `docs/core/concurrency.md`).
 - Parallel plans do not guarantee ordering across branches.
 
 ## Contract surface
@@ -34,7 +33,7 @@ From the planner’s parallel executor:
 PenguiFlow uses three relevant knobs:
 
 1. **Planner safety limit**: `absolute_max_parallel` (default 50)
-2. **Per-run hints**: `planning_hints.max_parallel` (optional)
+2. **Planner hints**: `planning_hints.max_parallel` (optional)
 3. **Per-source limit** (ToolNode): `ExternalToolConfig.max_concurrency` (default 10)
 
 Recommended starting points:

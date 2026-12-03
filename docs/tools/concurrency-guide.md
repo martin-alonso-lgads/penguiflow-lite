@@ -2,10 +2,10 @@
 
 This guide explains Penguiflow's three-level concurrency model and how to tune it for production workloads.
 
-!!! note
-    Canonical pages:
-    - **[Planner parallelism](../planner/parallel-and-joins.md)**
-    - **[Tools configuration](configuration.md)** (ToolNode `max_concurrency`)
+> [!NOTE]
+> Canonical pages:
+> - **[Planner parallelism](../planner/parallel-and-joins.md)**
+> - **[Tools configuration](configuration.md)** (ToolNode `max_concurrency`)
 
 ## Overview
 
@@ -19,7 +19,7 @@ Penguiflow provides concurrency control at three levels:
 │                                                                             │
 │  ┌───────────────────────────────────────────────────────────────────────┐  │
 │  │  Level 2: Planning Hints (planning_hints.max_parallel)                │  │
-│  │  Controls: Per-query parallel limit                                   │  │
+│  │  Controls: Per-planner parallel limit                                 │  │
 │  │  Default: None (uses absolute_max_parallel)                           │  │
 │  │                                                                       │  │
 │  │  ┌─────────────────────────────────────────────────────────────────┐  │  │
@@ -54,15 +54,16 @@ planner = ReactPlanner(
 - Affects overall planner throughput
 - Does NOT affect LLM calls (only tool execution)
 
-## Level 2: Per-Query Concurrency (Planning Hints)
+## Level 2: Per-Planner Concurrency (Planning Hints)
 
-Use `planning_hints` to limit parallelism for specific queries:
+Pass `planning_hints` to `ReactPlanner` to limit parallelism for every run of that planner. `run()` does not accept them; to use different hints for one query, use a planner built with those hints.
 
 ```python
-result = await planner.run(
-    "Process all customer data",
+planner = ReactPlanner(
+    llm="openai/gpt-4o-mini",
+    catalog=catalog,
     planning_hints={
-        "max_parallel": 5,  # Limit this query to 5 parallel tools
+        "max_parallel": 5,  # At most 5 branches per parallel plan
     },
 )
 ```
@@ -76,14 +77,17 @@ result = await planner.run(
 
 ```python
 planning_hints = {
-    "max_parallel": 5,                    # Max concurrent tool calls
-    "preferred_order": ["auth", "fetch"], # Hint execution order
-    "parallel_groups": [["a", "b"]],      # Tools that can run together
-    "disallow_nodes": ["dangerous_tool"], # Block specific tools
-    "preferred_nodes": ["safe_tool"],     # Prefer certain tools
-    "budget": {"max_hops": 10},           # Limit planning iterations
+    "max_parallel": 5,                     # Max branches per parallel plan
+    "ordering_hints": ["auth", "fetch"],   # Expected tool order
+    "parallel_groups": [["a", "b"]],       # Tools that can run together
+    "sequential_only": ["write_tool"],     # Never inside a parallel plan
+    "disallow_nodes": ["dangerous_tool"],  # Block specific tools
+    "prefer_nodes": ["safe_tool"],         # Prefer certain tools
+    "budget_hints": {"max_hops": 10},      # Shown to the LLM only
 }
 ```
+
+`disallow_nodes`, `max_parallel` and `sequential_only` are enforced. `ordering_hints` rejects the first out-of-order tool call once. `parallel_groups`, `prefer_nodes` and `budget_hints` only guide the LLM through the system prompt; use the `hop_budget` and `max_iters` arguments of `ReactPlanner` to enforce limits. Other keys are ignored.
 
 ## Level 3: ToolNode-Level Concurrency
 
@@ -290,17 +294,18 @@ no_retry = RetryPolicy(
 
 ```python
 import logging
-from penguiflow import log_flow_events
+
+from penguiflow.planner import PlannerEvent, ReactPlanner
 
 logger = logging.getLogger("penguiflow.concurrency")
 
-def track_latency(event_type: str, latency_ms: float, event: Any) -> None:
-    if latency_ms > 1000:  # > 1 second
-        logger.warning(
-            f"Slow tool execution: {event.node_name} took {latency_ms:.0f}ms"
-        )
 
-middleware = log_flow_events(logger, latency_callback=track_latency)
+def track_slow_tools(event: PlannerEvent) -> None:
+    if event.event_type == "step_complete" and (event.latency_ms or 0) > 1000:
+        logger.warning("Slow tool execution: %s took %.0fms", event.node_name, event.latency_ms)
+
+
+planner = ReactPlanner(llm_client=..., catalog=..., event_callback=track_slow_tools)
 ```
 
 ## Backpressure Handling
@@ -350,4 +355,3 @@ result = await planner.run(
 
 - [StateStore Implementation Guide](./statestore-guide.md)
 - [ToolNode Configuration Guide](./configuration-guide.md)
-- [TOOLNODE_V2_PLAN.md](../proposals/TOOLNODE_V2_PLAN.md) - Full design specification

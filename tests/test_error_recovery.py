@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from typing_extensions import override
 
+from penguiflow.llm.errors import (
+    LLMContextLengthError,
+    LLMInvalidRequestError,
+)
+from penguiflow.planner import ReactPlanner
 from penguiflow.planner.compress import (
     _estimate_trajectory_size,
     _is_large_observation,
@@ -20,13 +27,20 @@ from penguiflow.planner.error_recovery import (
     step_with_recovery,
 )
 from penguiflow.planner.llm import LLMErrorType, classify_llm_error
-from penguiflow.planner.models import PlannerAction
+from penguiflow.planner.models import (
+    JSONLLMClient,
+    PlannerAction,
+    PlannerFinish,
+)
 from penguiflow.planner.trajectory import Trajectory, TrajectoryStep
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
 
 # --- ErrorRecoveryConfig tests ---
 
 
-def test_error_recovery_config_defaults():
+def test_error_recovery_config_defaults() -> None:
     """Test ErrorRecoveryConfig has expected defaults."""
     config = ErrorRecoveryConfig()
     assert config.enabled is True
@@ -35,7 +49,7 @@ def test_error_recovery_config_defaults():
     assert config.summarize_on_compress is True
 
 
-def test_error_recovery_config_custom_values():
+def test_error_recovery_config_custom_values() -> None:
     """Test ErrorRecoveryConfig accepts custom values."""
     config = ErrorRecoveryConfig(
         enabled=False,
@@ -52,7 +66,7 @@ def test_error_recovery_config_custom_values():
 # --- classify_llm_error tests ---
 
 
-def test_classify_llm_error_context_length():
+def test_classify_llm_error_context_length() -> None:
     """Test classifying context length errors."""
     test_cases = [
         "input is too long for this model",
@@ -63,10 +77,12 @@ def test_classify_llm_error_context_length():
     ]
     for msg in test_cases:
         exc = Exception(msg)
-        assert classify_llm_error(exc) == LLMErrorType.CONTEXT_LENGTH_EXCEEDED, f"Failed for: {msg}"
+        assert (
+            classify_llm_error(exc) == LLMErrorType.CONTEXT_LENGTH_EXCEEDED
+        ), f"Failed for: {msg}"
 
 
-def test_classify_llm_error_rate_limit():
+def test_classify_llm_error_rate_limit() -> None:
     """Test classifying rate limit errors."""
 
     class RateLimitError(Exception):
@@ -76,7 +92,7 @@ def test_classify_llm_error_rate_limit():
     assert classify_llm_error(exc) == LLMErrorType.RATE_LIMIT
 
 
-def test_classify_llm_error_service_unavailable():
+def test_classify_llm_error_service_unavailable() -> None:
     """Test classifying service unavailable errors."""
 
     class ServiceUnavailableError(Exception):
@@ -86,7 +102,7 @@ def test_classify_llm_error_service_unavailable():
     assert classify_llm_error(exc) == LLMErrorType.SERVICE_UNAVAILABLE
 
 
-def test_classify_llm_error_bad_request():
+def test_classify_llm_error_bad_request() -> None:
     """Test classifying bad request errors."""
 
     class BadRequestError(Exception):
@@ -96,7 +112,7 @@ def test_classify_llm_error_bad_request():
     assert classify_llm_error(exc) == LLMErrorType.BAD_REQUEST_OTHER
 
 
-def test_classify_llm_error_unknown():
+def test_classify_llm_error_unknown() -> None:
     """Test classifying unknown errors."""
     exc = Exception("something completely different")
     assert classify_llm_error(exc) == LLMErrorType.UNKNOWN
@@ -105,34 +121,35 @@ def test_classify_llm_error_unknown():
 # --- _extract_user_friendly_error tests ---
 
 
-def test_extract_user_friendly_error_nested_json():
+def test_extract_user_friendly_error_nested_json() -> None:
     """Test extracting message from nested JSON error."""
     exc = Exception(
-        'litellm.BadRequestError: DatabricksException - '
-        '{"error_code":"BAD_REQUEST","message":"{\\"message\\":\\"Input is too long.\\"}"}'
+        "litellm.BadRequestError: DatabricksException - "
+        '{"error_code":"BAD_REQUEST","message":"{\\"message\\":\\"Input is '
+        'too long.\\"}"}'
     )
     msg = _extract_user_friendly_error(exc)
     assert "Input is too long" in msg
 
 
-def test_extract_user_friendly_error_simple_json():
+def test_extract_user_friendly_error_simple_json() -> None:
     """Test extracting message from simple JSON error."""
     exc = Exception(
-        'litellm.BadRequestError: DatabricksException - '
+        "litellm.BadRequestError: DatabricksException - "
         '{"error_code":"BAD_REQUEST","message":"Invalid request format"}'
     )
     msg = _extract_user_friendly_error(exc)
     assert "Invalid request format" in msg
 
 
-def test_extract_user_friendly_error_plain_text():
+def test_extract_user_friendly_error_plain_text() -> None:
     """Test extracting message from plain text error."""
     exc = Exception("Something went wrong")
     msg = _extract_user_friendly_error(exc)
     assert msg == "Something went wrong"
 
 
-def test_extract_user_friendly_error_truncates_long_messages():
+def test_extract_user_friendly_error_truncates_long_messages() -> None:
     """Test that long error messages are truncated."""
     long_msg = "x" * 1000
     exc = Exception(long_msg)
@@ -143,10 +160,12 @@ def test_extract_user_friendly_error_truncates_long_messages():
 # --- _create_graceful_failure_action tests ---
 
 
-def test_create_graceful_failure_action():
+def test_create_graceful_failure_action() -> None:
     """Test creating graceful failure action."""
     exc = Exception("Test error message")
-    action = _create_graceful_failure_action(exc, LLMErrorType.BAD_REQUEST_OTHER)
+    action = _create_graceful_failure_action(
+        exc, LLMErrorType.BAD_REQUEST_OTHER
+    )
 
     assert action.next_node == "final_response"  # finish action
     assert "raw_answer" in action.args
@@ -156,10 +175,12 @@ def test_create_graceful_failure_action():
     assert action.args["_recovery"]["error_type"] == "bad_request_other"
 
 
-def test_create_graceful_failure_action_context_length():
+def test_create_graceful_failure_action_context_length() -> None:
     """Test creating graceful failure action for context length error."""
     exc = Exception("Context too long")
-    action = _create_graceful_failure_action(exc, LLMErrorType.CONTEXT_LENGTH_EXCEEDED)
+    action = _create_graceful_failure_action(
+        exc, LLMErrorType.CONTEXT_LENGTH_EXCEEDED
+    )
 
     assert action.next_node == "final_response"
     assert action.args["_recovery"]["error_type"] == "context_length_exceeded"
@@ -168,11 +189,11 @@ def test_create_graceful_failure_action_context_length():
 # --- _emit_recovery_event tests ---
 
 
-def test_emit_recovery_event_with_callback():
+def test_emit_recovery_event_with_callback() -> None:
     """Test that recovery events are emitted when callback is set."""
     planner = MagicMock()
-    planner._event_callback = MagicMock()
-    planner._time_source = MagicMock(return_value=123.456)
+    planner.event_callback = MagicMock()
+    planner.time_source = MagicMock(return_value=123.456)
 
     trajectory = Trajectory(query="test")
 
@@ -183,45 +204,45 @@ def test_emit_recovery_event_with_callback():
         key1="value1",
     )
 
-    planner._emit_event.assert_called_once()
-    event = planner._emit_event.call_args[0][0]
+    planner.emit_event.assert_called_once()
+    event = planner.emit_event.call_args[0][0]
     assert event.event_type == "test_event"
     assert event.extra["key1"] == "value1"
 
 
-def test_emit_recovery_event_no_callback():
+def test_emit_recovery_event_no_callback() -> None:
     """Test that no event is emitted when callback is None."""
     planner = MagicMock()
-    planner._event_callback = None
+    planner.event_callback = None
 
     trajectory = Trajectory(query="test")
 
     _emit_recovery_event(planner, trajectory, "test_event")
 
-    planner._emit_event.assert_not_called()
+    planner.emit_event.assert_not_called()
 
 
 # --- Compression utilities tests ---
 
 
-def test_is_large_observation_small():
+def test_is_large_observation_small() -> None:
     """Test that small observations are not flagged."""
     assert _is_large_observation("small") is False
     assert _is_large_observation({"key": "value"}) is False
 
 
-def test_is_large_observation_large():
+def test_is_large_observation_large() -> None:
     """Test that large observations are flagged."""
     large_data = {"data": "x" * 3000}
     assert _is_large_observation(large_data, threshold=2000) is True
 
 
-def test_is_large_observation_none():
+def test_is_large_observation_none() -> None:
     """Test that None observations are not flagged."""
     assert _is_large_observation(None) is False
 
 
-def test_estimate_trajectory_size():
+def test_estimate_trajectory_size() -> None:
     """Test trajectory size estimation."""
     trajectory = Trajectory(query="test")
     trajectory.steps.append(
@@ -235,7 +256,7 @@ def test_estimate_trajectory_size():
     assert size > 100  # Should include observation
 
 
-def test_estimate_trajectory_size_empty():
+def test_estimate_trajectory_size_empty() -> None:
     """Test trajectory size estimation for empty trajectory."""
     trajectory = Trajectory(query="test")
     size = _estimate_trajectory_size(trajectory)
@@ -246,7 +267,7 @@ def test_estimate_trajectory_size_empty():
 
 
 @pytest.mark.asyncio
-async def test_summarise_single_observation():
+async def test_summarise_single_observation() -> None:
     """Test observation summarization."""
     mock_client = AsyncMock()
     mock_client.complete.return_value = ("Summarized content", 0.01)
@@ -262,7 +283,7 @@ async def test_summarise_single_observation():
 
 
 @pytest.mark.asyncio
-async def test_summarise_single_observation_dict_response():
+async def test_summarise_single_observation_dict_response() -> None:
     """Test observation summarization with dict response."""
     mock_client = AsyncMock()
     mock_client.complete.return_value = ({"content": "Dict summary"}, 0.01)
@@ -277,7 +298,7 @@ async def test_summarise_single_observation_dict_response():
 
 
 @pytest.mark.asyncio
-async def test_summarise_single_observation_error_fallback():
+async def test_summarise_single_observation_error_fallback() -> None:
     """Test observation summarization fallback on error."""
     mock_client = AsyncMock()
     mock_client.complete.side_effect = Exception("API Error")
@@ -295,11 +316,11 @@ async def test_summarise_single_observation_error_fallback():
 
 
 @pytest.mark.asyncio
-async def test_compress_trajectory_no_large_observations():
+async def test_compress_trajectory_no_large_observations() -> None:
     """Test compression when no observations are large."""
     planner = MagicMock()
-    planner._summarizer_client = None
-    planner._client = AsyncMock()
+    planner.summarizer_client = None
+    planner.client = AsyncMock()
 
     trajectory = Trajectory(query="test")
     trajectory.steps.append(
@@ -309,20 +330,20 @@ async def test_compress_trajectory_no_large_observations():
         )
     )
 
-    compressed, result = await compress_trajectory(planner, trajectory)
+    _compressed, result = await compress_trajectory(planner, trajectory)
 
     assert result.compressed is False
     assert result.steps_compressed == 0
 
 
 @pytest.mark.asyncio
-async def test_compress_trajectory_with_large_observations():
+async def test_compress_trajectory_with_large_observations() -> None:
     """Test compression when observations are large."""
     planner = MagicMock()
     mock_client = AsyncMock()
     mock_client.complete.return_value = ("Compressed summary", 0.01)
-    planner._summarizer_client = mock_client
-    planner._client = None
+    planner.summarizer_client = mock_client
+    planner.client = None
 
     trajectory = Trajectory(query="test")
     trajectory.steps.append(
@@ -332,20 +353,24 @@ async def test_compress_trajectory_with_large_observations():
         )
     )
 
-    compressed, result = await compress_trajectory(planner, trajectory, threshold=100)
+    compressed, result = await compress_trajectory(
+        planner, trajectory, threshold=100
+    )
 
     assert result.compressed is True
     assert result.steps_compressed == 1
-    assert compressed.steps[0].llm_observation["_compressed"] is True
-    assert "summary" in compressed.steps[0].llm_observation
+    observation = compressed.steps[0].llm_observation
+    assert isinstance(observation, dict)
+    assert observation["_compressed"] is True
+    assert "summary" in observation
 
 
 @pytest.mark.asyncio
-async def test_compress_trajectory_no_client():
+async def test_compress_trajectory_no_client() -> None:
     """Test compression raises error when no client available."""
     planner = MagicMock()
-    planner._summarizer_client = None
-    planner._client = None
+    planner.summarizer_client = None
+    planner.client = None
 
     trajectory = Trajectory(query="test")
 
@@ -357,10 +382,12 @@ async def test_compress_trajectory_no_client():
 
 
 @pytest.mark.asyncio
-async def test_step_with_recovery_success():
+async def test_step_with_recovery_success() -> None:
     """Test step_with_recovery passes through on success."""
     planner = MagicMock()
-    expected_action = PlannerAction(thought="success", next_node="final_response")
+    expected_action = PlannerAction(
+        thought="success", next_node="final_response"
+    )
     planner.step = AsyncMock(return_value=expected_action)
 
     trajectory = Trajectory(query="test")
@@ -372,10 +399,12 @@ async def test_step_with_recovery_success():
 
 
 @pytest.mark.asyncio
-async def test_step_with_recovery_disabled():
+async def test_step_with_recovery_disabled() -> None:
     """Test step_with_recovery passes through when disabled."""
     planner = MagicMock()
-    expected_action = PlannerAction(thought="success", next_node="final_response")
+    expected_action = PlannerAction(
+        thought="success", next_node="final_response"
+    )
     planner.step = AsyncMock(return_value=expected_action)
 
     trajectory = Trajectory(query="test")
@@ -387,7 +416,7 @@ async def test_step_with_recovery_disabled():
 
 
 @pytest.mark.asyncio
-async def test_step_with_recovery_bad_request_graceful_failure():
+async def test_step_with_recovery_bad_request_graceful_failure() -> None:
     """Test step_with_recovery handles bad request with graceful failure."""
 
     class BadRequestError(Exception):
@@ -395,8 +424,8 @@ async def test_step_with_recovery_bad_request_graceful_failure():
 
     planner = MagicMock()
     planner.step = AsyncMock(side_effect=BadRequestError("Invalid request"))
-    planner._event_callback = MagicMock()
-    planner._time_source = MagicMock(return_value=123.0)
+    planner.event_callback = MagicMock()
+    planner.time_source = MagicMock(return_value=123.0)
 
     trajectory = Trajectory(query="test")
 
@@ -407,12 +436,12 @@ async def test_step_with_recovery_bad_request_graceful_failure():
 
 
 @pytest.mark.asyncio
-async def test_step_with_recovery_unknown_error_reraises():
+async def test_step_with_recovery_unknown_error_reraises() -> None:
     """Test step_with_recovery re-raises unknown errors."""
     planner = MagicMock()
     planner.step = AsyncMock(side_effect=ValueError("Unknown error"))
-    planner._event_callback = MagicMock()
-    planner._time_source = MagicMock(return_value=123.0)
+    planner.event_callback = MagicMock()
+    planner.time_source = MagicMock(return_value=123.0)
 
     trajectory = Trajectory(query="test")
 
@@ -421,16 +450,16 @@ async def test_step_with_recovery_unknown_error_reraises():
 
 
 @pytest.mark.asyncio
-async def test_step_with_recovery_rate_limit_reraises():
-    """Test step_with_recovery re-raises rate limit errors for backoff handling."""
+async def test_step_with_recovery_rate_limit_reraises() -> None:
+    """step_with_recovery re-raises rate limits so callers back off."""
 
     class RateLimitError(Exception):
         pass
 
     planner = MagicMock()
     planner.step = AsyncMock(side_effect=RateLimitError("Rate limited"))
-    planner._event_callback = MagicMock()
-    planner._time_source = MagicMock(return_value=123.0)
+    planner.event_callback = MagicMock()
+    planner.time_source = MagicMock(return_value=123.0)
 
     trajectory = Trajectory(query="test")
 
@@ -439,25 +468,29 @@ async def test_step_with_recovery_rate_limit_reraises():
 
 
 @pytest.mark.asyncio
-async def test_step_with_recovery_context_length_compresses_and_retries():
-    """Test step_with_recovery compresses and retries on context length error."""
+async def test_step_with_recovery_context_length_compresses_and_retries() -> (
+    None
+):
+    """step_with_recovery compresses and retries on context overflow."""
     planner = MagicMock()
 
     # First call raises context length error, second succeeds
-    expected_action = PlannerAction(thought="success after compression", next_node="final_response")
+    expected_action = PlannerAction(
+        thought="success after compression", next_node="final_response"
+    )
     planner.step = AsyncMock(
         side_effect=[
             Exception("input is too long for this model"),
             expected_action,
         ]
     )
-    planner._event_callback = MagicMock()
-    planner._time_source = MagicMock(return_value=123.0)
+    planner.event_callback = MagicMock()
+    planner.time_source = MagicMock(return_value=123.0)
 
     # Mock summarizer client for compression
     mock_client = AsyncMock()
     mock_client.complete.return_value = ("Compressed", 0.01)
-    planner._summarizer_client = mock_client
+    planner.summarizer_client = mock_client
 
     trajectory = Trajectory(query="test")
     trajectory.steps.append(
@@ -476,19 +509,23 @@ async def test_step_with_recovery_context_length_compresses_and_retries():
 
 
 @pytest.mark.asyncio
-async def test_step_with_recovery_context_length_max_retries_exceeded():
+async def test_step_with_recovery_context_length_max_retries_exceeded() -> (
+    None
+):
     """Test step_with_recovery gives up after max compression retries."""
     planner = MagicMock()
 
     # Always raises context length error
-    planner.step = AsyncMock(side_effect=Exception("input is too long for this model"))
-    planner._event_callback = MagicMock()
-    planner._time_source = MagicMock(return_value=123.0)
+    planner.step = AsyncMock(
+        side_effect=Exception("input is too long for this model")
+    )
+    planner.event_callback = MagicMock()
+    planner.time_source = MagicMock(return_value=123.0)
 
     # Mock summarizer client
     mock_client = AsyncMock()
     mock_client.complete.return_value = ("Compressed", 0.01)
-    planner._summarizer_client = mock_client
+    planner.summarizer_client = mock_client
 
     trajectory = Trajectory(query="test")
     trajectory.steps.append(
@@ -498,7 +535,9 @@ async def test_step_with_recovery_context_length_max_retries_exceeded():
         )
     )
 
-    config = ErrorRecoveryConfig(max_compress_retries=1, compression_threshold_chars=100)
+    config = ErrorRecoveryConfig(
+        max_compress_retries=1, compression_threshold_chars=100
+    )
 
     result = await step_with_recovery(planner, trajectory, config=config)
 
@@ -508,17 +547,19 @@ async def test_step_with_recovery_context_length_max_retries_exceeded():
 
 
 @pytest.mark.asyncio
-async def test_step_with_recovery_compression_failure():
+async def test_step_with_recovery_compression_failure() -> None:
     """Test step_with_recovery handles compression failure gracefully."""
     planner = MagicMock()
-    planner.step = AsyncMock(side_effect=Exception("input is too long for this model"))
-    planner._event_callback = MagicMock()
-    planner._time_source = MagicMock(return_value=123.0)
+    planner.step = AsyncMock(
+        side_effect=Exception("input is too long for this model")
+    )
+    planner.event_callback = MagicMock()
+    planner.time_source = MagicMock(return_value=123.0)
 
     # Mock summarizer client that fails
     mock_client = AsyncMock()
     mock_client.complete.side_effect = Exception("Summarization failed")
-    planner._summarizer_client = mock_client
+    planner.summarizer_client = mock_client
 
     trajectory = Trajectory(query="test")
     trajectory.steps.append(
@@ -538,16 +579,18 @@ async def test_step_with_recovery_compression_failure():
 
 
 @pytest.mark.asyncio
-async def test_step_with_recovery_compression_ineffective():
-    """Test step_with_recovery when compression doesn't help (nothing to compress)."""
+async def test_step_with_recovery_compression_ineffective() -> None:
+    """step_with_recovery when there is nothing to compress."""
     planner = MagicMock()
-    planner.step = AsyncMock(side_effect=Exception("input is too long for this model"))
-    planner._event_callback = MagicMock()
-    planner._time_source = MagicMock(return_value=123.0)
+    planner.step = AsyncMock(
+        side_effect=Exception("input is too long for this model")
+    )
+    planner.event_callback = MagicMock()
+    planner.time_source = MagicMock(return_value=123.0)
 
     # Mock summarizer client
     mock_client = AsyncMock()
-    planner._summarizer_client = mock_client
+    planner.summarizer_client = mock_client
 
     # Trajectory with small observations (nothing to compress)
     trajectory = Trajectory(query="test")
@@ -558,7 +601,9 @@ async def test_step_with_recovery_compression_ineffective():
         )
     )
 
-    config = ErrorRecoveryConfig(compression_threshold_chars=10000)  # High threshold
+    config = ErrorRecoveryConfig(
+        compression_threshold_chars=10000
+    )  # High threshold
 
     result = await step_with_recovery(planner, trajectory, config=config)
 
@@ -567,24 +612,26 @@ async def test_step_with_recovery_compression_ineffective():
     assert "_recovery" in result.args
 
 
-def test_extract_user_friendly_error_with_inner_json_string():
-    """Test extracting message when inner message is a JSON string starting with {."""
+def test_extract_user_friendly_error_with_inner_json_string() -> None:
+    """Extract the message when the inner message is a JSON string."""
     exc = Exception(
-        'DatabricksException - {"error_code":"BAD_REQUEST","message":"{\\"message\\":\\"Nested error\\"}"}'
+        "DatabricksException - "
+        '{"error_code":"BAD_REQUEST","message":"{\\"message\\":\\"Nested '
+        'error\\"}"}'
     )
     msg = _extract_user_friendly_error(exc)
     assert "Nested error" in msg
 
 
-def test_extract_user_friendly_error_json_decode_error():
+def test_extract_user_friendly_error_json_decode_error() -> None:
     """Test extracting message when JSON is malformed."""
-    exc = Exception('DatabricksException - {invalid json}')
+    exc = Exception("DatabricksException - {invalid json}")
     msg = _extract_user_friendly_error(exc)
     # Should fall back to regex or plain text
     assert len(msg) > 0
 
 
-def test_extract_user_friendly_error_regex_fallback():
+def test_extract_user_friendly_error_regex_fallback() -> None:
     """Test extracting message using regex fallback."""
     # Error with message pattern but not DatabricksException format
     exc = Exception('Some error with "message": "The actual error"')
@@ -592,7 +639,7 @@ def test_extract_user_friendly_error_regex_fallback():
     assert "actual error" in msg.lower() or "message" in msg.lower()
 
 
-def test_extract_user_friendly_error_double_nested_regex():
+def test_extract_user_friendly_error_double_nested_regex() -> None:
     """Test extracting double-nested message via regex."""
     exc = Exception('"message": "{\\"message\\": \\"Deep nested\\"}"')
     msg = _extract_user_friendly_error(exc)
@@ -603,10 +650,11 @@ def test_extract_user_friendly_error_double_nested_regex():
 # --- Additional compress.py coverage tests ---
 
 
-def test_is_large_observation_non_serializable():
-    """Test _is_large_observation with non-serializable object falls back to str."""
+def test_is_large_observation_non_serializable() -> None:
+    """_is_large_observation sizes non-serializable objects via str."""
+
     class NonSerializable:
-        def __str__(self):
+        def __str__(self) -> str:
             return "x" * 3000
 
     obj = NonSerializable()
@@ -614,10 +662,11 @@ def test_is_large_observation_non_serializable():
     assert _is_large_observation(obj, threshold=100) is True
 
 
-def test_estimate_trajectory_size_non_serializable_observation():
+def test_estimate_trajectory_size_non_serializable_observation() -> None:
     """Test _estimate_trajectory_size with non-serializable observation."""
+
     class NonSerializable:
-        def __str__(self):
+        def __str__(self) -> str:
             return "fallback string"
 
     trajectory = Trajectory(query="test")
@@ -633,7 +682,7 @@ def test_estimate_trajectory_size_non_serializable_observation():
 
 
 @pytest.mark.asyncio
-async def test_summarise_single_observation_object_with_content_attr():
+async def test_summarise_single_observation_object_with_content_attr() -> None:
     """Test summarization when response has content attribute."""
     mock_client = AsyncMock()
 
@@ -652,7 +701,7 @@ async def test_summarise_single_observation_object_with_content_attr():
 
 
 @pytest.mark.asyncio
-async def test_summarise_single_observation_direct_response():
+async def test_summarise_single_observation_direct_response() -> None:
     """Test summarization when response is returned directly (not tuple)."""
     mock_client = AsyncMock()
     mock_client.complete.return_value = "Direct string response"
@@ -667,7 +716,7 @@ async def test_summarise_single_observation_direct_response():
 
 
 @pytest.mark.asyncio
-async def test_summarise_single_observation_truncates_large_input():
+async def test_summarise_single_observation_truncates_large_input() -> None:
     """Test that very large observations are truncated before summarization."""
     mock_client = AsyncMock()
     mock_client.complete.return_value = ("Summary", 0.01)
@@ -689,13 +738,13 @@ async def test_summarise_single_observation_truncates_large_input():
 
 
 @pytest.mark.asyncio
-async def test_summarise_single_observation_non_serializable():
+async def test_summarise_single_observation_non_serializable() -> None:
     """Test summarization with non-JSON-serializable observation."""
     mock_client = AsyncMock()
     mock_client.complete.return_value = ("Summary", 0.01)
 
     class CustomObj:
-        def __str__(self):
+        def __str__(self) -> str:
             return "custom object string"
 
     result = await _summarise_single_observation(
@@ -708,14 +757,14 @@ async def test_summarise_single_observation_non_serializable():
 
 
 @pytest.mark.asyncio
-async def test_compress_trajectory_uses_main_client_fallback():
-    """Test compression falls back to main client when summarizer not available."""
+async def test_compress_trajectory_uses_main_client_fallback() -> None:
+    """Compression uses the main client when no summarizer is set."""
     planner = MagicMock()
-    planner._summarizer_client = None
+    planner.summarizer_client = None
 
     mock_client = AsyncMock()
     mock_client.complete.return_value = ("Compressed via main client", 0.01)
-    planner._client = mock_client
+    planner.client = mock_client
 
     trajectory = Trajectory(query="test")
     trajectory.steps.append(
@@ -725,30 +774,111 @@ async def test_compress_trajectory_uses_main_client_fallback():
         )
     )
 
-    compressed, result = await compress_trajectory(planner, trajectory, threshold=100)
+    _compressed, result = await compress_trajectory(
+        planner, trajectory, threshold=100
+    )
 
     assert result.compressed is True
     mock_client.complete.assert_called()
 
 
 @pytest.mark.asyncio
-async def test_compress_trajectory_finish_action():
+async def test_compress_trajectory_finish_action() -> None:
     """Test compression handles finish actions (next_node=final_response)."""
     planner = MagicMock()
     mock_client = AsyncMock()
     mock_client.complete.return_value = ("Summary", 0.01)
-    planner._summarizer_client = mock_client
+    planner.summarizer_client = mock_client
 
     trajectory = Trajectory(query="test")
     trajectory.steps.append(
         TrajectoryStep(
-            action=PlannerAction(thought="finish", next_node="final_response"),  # Finish action
+            action=PlannerAction(
+                thought="finish", next_node="final_response"
+            ),  # Finish action
             llm_observation={"large": "x" * 3000},
         )
     )
 
-    compressed, result = await compress_trajectory(planner, trajectory, threshold=100)
+    compressed, result = await compress_trajectory(
+        planner, trajectory, threshold=100
+    )
 
     assert result.compressed is True
     # Should use "unknown_tool" for finish actions
-    assert compressed.steps[0].llm_observation["_compressed"] is True
+    observation = compressed.steps[0].llm_observation
+    assert isinstance(observation, dict)
+    assert observation["_compressed"] is True
+
+
+# --- ReactPlanner integration ---
+
+
+class _RaisingLLMClient(JSONLLMClient):
+    """LLM client whose every call raises ``error``."""
+
+    def __init__(self, error: Exception) -> None:
+        """Raise ``error`` on every call."""
+        self.error = error
+        self.calls: list[
+            tuple[
+                list[Mapping[str, Any]],
+                Mapping[str, Any] | None,
+                bool,
+                Callable[[str, bool], None] | None,
+            ]
+        ] = []
+
+    @override
+    async def complete(
+        self,
+        *,
+        messages: Sequence[Mapping[str, Any]],
+        response_format: Mapping[str, Any] | None = None,
+        stream: bool = False,
+        on_stream_chunk: Callable[[str, bool], None] | None = None,
+    ) -> tuple[str, float]:
+        self.calls.append(
+            (list(messages), response_format, stream, on_stream_chunk)
+        )
+        raise self.error
+
+
+def test_classify_llm_error_native_invalid_request() -> None:
+    """The native layer's 4xx error is a bad request."""
+    error = LLMInvalidRequestError("unsupported field")
+    assert classify_llm_error(error) == LLMErrorType.BAD_REQUEST_OTHER
+
+
+def test_classify_llm_error_native_context_length() -> None:
+    """The native layer's context-length error needs no message match."""
+    error = LLMContextLengthError("request rejected")
+    assert classify_llm_error(error) == LLMErrorType.CONTEXT_LENGTH_EXCEEDED
+
+
+async def test_run_finishes_gracefully_on_native_invalid_request() -> None:
+    """A native 4xx error ends the run with an apology answer."""
+    client = _RaisingLLMClient(LLMInvalidRequestError("unsupported field"))
+    planner = ReactPlanner(llm_client=client, catalog=[])
+
+    result = await planner.run("question")
+
+    assert isinstance(result, PlannerFinish)
+    assert result.reason == "answer_complete"
+    assert client.calls
+
+
+async def test_planner_run_loop_uses_configured_error_recovery() -> None:
+    """``ReactPlanner.run_loop`` honours ``error_recovery``."""
+
+    class BadRequestError(Exception):
+        pass
+
+    planner = ReactPlanner(
+        llm_client=_RaisingLLMClient(BadRequestError("invalid request")),
+        catalog=[],
+        error_recovery=ErrorRecoveryConfig(enabled=False),
+    )
+
+    with pytest.raises(BadRequestError):
+        await planner.run_loop(Trajectory(query="question"), tracker=None)

@@ -16,41 +16,40 @@ This page explains how to install PenguiFlow and which extras to choose.
 ## Install (base)
 
 ```bash
-pip install penguiflow
+pip install penguiflow-lite
 ```
 
 Or with `uv`:
 
 ```bash
-uv pip install penguiflow
+uv pip install penguiflow-lite
 ```
 
 ## Optional extras
 
 PenguiFlow is modular. Install only what you need:
 
-- Planner: `penguiflow[planner]` (LiteLLM + dspy adapters + FastMCP + UTCP)
-- A2A server bindings: `penguiflow[a2a-server]`, gRPC add-on: `penguiflow[a2a-grpc]`
-- A2A client: `penguiflow[a2a-client]`
-- Native LLM SDKs (for the native LLM layer tests/integrations): `penguiflow[llm]`
-- Docs (contributors): `penguiflow[docs]` (MkDocs Material + mkdocstrings)
+- Planner: `penguiflow-lite[planner]` (LiteLLM + dspy adapters + FastMCP + UTCP)
+- A2A server bindings: `penguiflow-lite[a2a-server]`, gRPC add-on: `penguiflow-lite[a2a-grpc]`
+- A2A client: `penguiflow-lite[a2a-client]`
+- Native LLM SDKs (the default `ReactPlanner` backend): `penguiflow-lite[llm]`
 
 Example:
 
 ```bash
-pip install "penguiflow[planner,a2a-server]"
+pip install "penguiflow-lite[planner,llm,a2a-server]"
 ```
 
 ## Contract surface (what changes when you add extras)
 
-- `penguiflow[planner]` adds LiteLLM + FastMCP + UTCP and enables `ReactPlanner` + ToolNode integrations.
-- `penguiflow[docs]` adds MkDocs tooling (contributors).
+- `penguiflow-lite[planner]` adds LiteLLM + FastMCP + UTCP and enables `ReactPlanner` + ToolNode integrations.
+- `penguiflow-lite[llm]` adds the provider SDKs that `ReactPlanner(llm="...")` uses by default (the native LLM layer). Without it, building the planner fails. LiteLLM is only used with the deprecated `use_native_llm=False`.
 - A2A extras add server/client bindings.
 
 ## Operational defaults
 
-- For library usage: start with base install, then add `planner` when you adopt `ReactPlanner` or ToolNode.
-- For contributors: `uv pip install -e ".[dev,docs]"`.
+- For library usage: start with base install, then add `planner,llm` when you adopt `ReactPlanner` or ToolNode.
+- For contributors: `uv pip install -e ".[dev]"`.
 
 ## Failure modes & recovery
 
@@ -59,7 +58,13 @@ pip install "penguiflow[planner,a2a-server]"
 If you see errors about `fastmcp`, `utcp`, or `litellm`, you likely need:
 
 ```bash
-pip install "penguiflow[planner]"
+pip install "penguiflow-lite[planner]"
+```
+
+If building a `ReactPlanner` raises an `ImportError` such as "OpenAI SDK not installed", install the provider SDKs for the native LLM layer:
+
+```bash
+pip install "penguiflow-lite[planner,llm]"
 ```
 
 ### Mixed environments
@@ -96,7 +101,7 @@ python -c "import penguiflow; print(penguiflow.__version__)"
 git clone git@github.com:hurtener/penguiflow.git
 cd penguiflow
 uv venv
-uv pip install -e ".[dev,docs]"
+uv pip install -e ".[dev]"
 ```
 
 ## Verify

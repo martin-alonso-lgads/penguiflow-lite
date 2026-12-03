@@ -45,15 +45,15 @@ decisions, etc.
 
 ### Step 1 — Install / environment
 
-You need the planner extra and a configured LLM provider. PenguiFlow reads provider
+You need the planner and llm extras and a configured LLM provider. PenguiFlow reads provider
 credentials from the environment (a `.env` works with `python-dotenv`):
 
 ```bash
-uv add "penguiflow[planner]"        # or: pip install "penguiflow[planner]"
+uv add "penguiflow-lite[planner,llm]"    # or: pip install "penguiflow-lite[planner,llm]"
 ```
 
 ```dotenv
-# .env  — example for Databricks-hosted Claude (any LiteLLM-supported provider works)
+# .env  — example for Databricks-hosted Claude (any provider of the native LLM layer works)
 DATABRICKS_API_BASE=https://<your-workspace>.cloud.databricks.com/serving-endpoints
 DATABRICKS_API_KEY=<token>
 ```
@@ -229,7 +229,6 @@ token-by-token (just like prompted mode), while the `structured` payload arrives
 planner = ReactPlanner(
     llm="databricks/databricks-claude-sonnet-4-5",
     catalog=catalog,
-    use_native_llm=True,         # native adapter (exposes provider function calling)
     tool_call_mode="native",
     final_response_model=Verdict,
     stream_final_response=True,  # answer streams on the answer channel
@@ -258,16 +257,7 @@ arrives without a structured payload, the same bounded repair turn recovers it.
   `final_response_model` and `final_response_retries`, so structured output is consistent
   across forked runs.
 
-## Verifying locally against a real model
-
-A manual end-to-end harness lives at `scripts/live_structured_final_test.py`. With a
-populated `.env` it exercises the happy path, the default-off parity case, and a strict
-schema (validation/repair) against a live endpoint:
-
-```bash
-LLM_MODEL_LIVE=databricks/databricks-claude-sonnet-4-5 \
-  uv run python scripts/live_structured_final_test.py
-```
+## Tests
 
 The deterministic unit tests (stubbed client, all branches incl. repair and degradation)
 are in `tests/test_react_structured_final.py`:

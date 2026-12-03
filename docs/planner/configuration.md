@@ -23,7 +23,7 @@ Use it when you need:
 
 **Construction time** (static policy + defaults):
 
-- LLM integration: `llm="..."` / `llm_client=...` / `use_native_llm=True`
+- LLM integration: `llm="..."` (native LLM layer by default) / `llm_client=...` / `use_native_llm=False` (deprecated LiteLLM)
 - tool catalog: `catalog=[NodeSpec, ...]` (or `nodes=[Node, ...]` + `registry=ModelRegistry`)
 - budgets: `max_iters`, `deadline_s`, `hop_budget`, `token_budget`
 - safety: `tool_policy`, `guardrail_gateway`, `observation_guardrail`
@@ -40,9 +40,9 @@ Use it when you need:
 - `tool_visibility`: dynamic per-call tool filtering (multi-tenant allowlists)
 - `steering`: runtime control plane (`SteeringInbox`)
 
-!!! warning
-    Treat `llm_context` and `tool_context` as a security boundary:
-    secrets and privileged objects belong in `tool_context` only.
+> [!WARNING]
+> Treat `llm_context` and `tool_context` as a security boundary:
+> secrets and privileged objects belong in `tool_context` only.
 
 ### Required `tool_context` keys (common patterns)
 

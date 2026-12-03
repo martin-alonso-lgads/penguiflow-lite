@@ -160,22 +160,42 @@ See `docs/architecture/planning_orchestration/guardrails_policy_packs.md` for fu
 
 #### Policy Pack wiring
 ```python
+from examples.guardrails.huggingface.rule import HuggingFaceJailbreakRule
 from penguiflow.planner.guardrails import (
-    GuardrailGateway,
-    RuleRegistry,
-    ContextSnapshotBuilder,
+    AsyncRuleEvaluator,
     DefaultRiskRouter,
-    load_policy_pack,
+    GuardrailGateway,
+    InjectionPatternRule,
+    RuleRegistry,
+    SecretRedactionRule,
+    ToolAllowlistRule,
     apply_policy_config,
+    load_policy_pack,
+)
+from penguiflow.steering import InMemoryGuardInbox
+
+# Register every rule the pack names first: apply_policy_config only
+# configures registered rules, and raises PolicyPackError for an unknown id.
+registry = RuleRegistry()
+for rule in (
+    ToolAllowlistRule(),
+    SecretRedactionRule(),
+    InjectionPatternRule(),
+    HuggingFaceJailbreakRule(),  # the pack's DEEP rule
+):
+    registry.register(rule)
+
+router = DefaultRiskRouter()
+gateway = GuardrailGateway(
+    registry=registry,
+    guard_inbox=InMemoryGuardInbox(AsyncRuleEvaluator(registry)),
+    risk_router=router,
 )
 
-registry = RuleRegistry()
-gateway = GuardrailGateway(registry=registry)
-builder = ContextSnapshotBuilder()
-router = DefaultRiskRouter()
-
-policy = load_policy_pack("docs/policies/default.yaml", env="local")
-apply_policy_config(registry, gateway, builder, router, policy)
+policy = load_policy_pack("docs/policies/default.yaml", env="prod")
+apply_policy_config(
+    registry, gateway, gateway.context_builder, router, policy
+)
 ```
 
 #### Policy Pack shape (YAML)
@@ -466,10 +486,10 @@ Continue Planning or Finish with Error
 - `error_recovery_config`: Configuration for error recovery strategies
 
 ### 6. Background Task Configuration
-- `background_tasks`: Configuration for background task spawning
-- `default_merge_strategy`: Default strategy for merging background results
-- `max_concurrent_tasks`: Maximum concurrent background tasks
-- `task_timeout_s`: Timeout for background tasks
+- `background_tasks`: `BackgroundTasksConfig` with prompt guidance (`enabled`, `include_prompt_guidance`), tool background (`allow_tool_background`) and task-group defaults
+- Merge strategies are per task (`tasks.spawn(merge_strategy=...)`)
+- Limits (`max_concurrent_tasks`, `max_task_runtime_s`, …) live in `SessionLimits` on `SessionManager(limits=...)`
+- Proactive reporting is set up with `setup_proactive_reporting()` / `StreamingSession.configure_proactive_reporting()`
 
 ### 7. Reflection Configuration
 - `reflection_config`: Quality assurance configuration
